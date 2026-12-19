@@ -93,7 +93,7 @@ sequenceDiagram
 
     R->>O: POST /jobs/claim
     O-->>R: Job specification
-    R->>R: Forward job spec to a job executor, collect output
+    R->>R: Init backend, forward job specification
     R->>O: POST /jobs/{id}/logs
     O-->>R: Logs received
     opt Job produces artifacts
@@ -107,19 +107,18 @@ sequenceDiagram
         O->>O: Finalize job and evaluate dependent jobs
         O-->>R: Result acknowledged
     end
-    R->>R: Remove container and workspace
+    R->>R: Cleanup backend
 ```
 
 ## Pipeline execution state
 
 Decisions:
-- a job that timeout is failed.
-- a job that failed cancel all the dependant subsequent jobs. Independent 
+- A job that failed cancel all the dependant subsequent jobs. Independent 
 branch can continue execution.
-- when all jobs are skipped the pipeline is failed.
-- an invalid configuration led to a failed pipeline.
-- the final pipeline state is computed after all jobs are terminal.
-- failure take precedence over cancellation.
+- When all jobs are skipped the pipeline is failed.
+- An invalid configuration led to a failed pipeline.
+- The final pipeline state is computed after all jobs are terminal.
+- Failure take precedence over cancellation.
 
 ```mermaid
 stateDiagram-v2
@@ -143,6 +142,8 @@ stateDiagram-v2
 ```
 
 ## Data Exchanges
+
+Authoritative data structure specification.
 
 ```mermaid
 classDiagram
