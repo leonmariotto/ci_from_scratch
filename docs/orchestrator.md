@@ -11,6 +11,10 @@ file `.ci.yml` is read and parsed by the orchestrator. From it, a DAG is
 extracted, and the orchestrator start executing jobs, with respects to 
 dependencies.
 
+The `.ci.yml` need a syntax validation, and then a DAG validation. Missing 
+file, syntax failure or DAG errors result in error, pipeline is failed and 
+no job is launched.
+
 Example:
 ```
 jobs:
@@ -38,20 +42,16 @@ jobs:
       - run_tests.sh
 ```
 
-## Example pipeline DAG
+## Job schedulling
 
-- DAG need validation.
-- a JobScheduler determine which jobs are eligible for execution (FIFO).
-- a JobDispatcher assign eligible jobs to compatible runners.
+A separate component JobScheduller is responsible of selecting jobs that are 
+ready to run from the DAG. The component then send the job to the dispatcher.
+Use FIFO scheme internally, no priority.
 
-```mermaid
-flowchart LR
-    A[Build] --> B[Unit tests]
-    A --> C[Integration tests]
-    B --> D[Deploy]
-    C --> D
-    E[Lint]
-```
+## Job dispatcher
+
+The JobDispatcher is responsible of selecting runner for a job, it check 
+compatible tag, answer to a `POST /job/claim` and update the job state.
 
 ## Job lifecycle
 
