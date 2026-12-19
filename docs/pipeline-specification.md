@@ -25,6 +25,13 @@ jobs:
       paths:
         - build/bin.elf
       expire_in: 7d
+
+  hw_tests:
+    needs: [build]
+    tags: [hil, stm32]
+    commands:
+      - flash.sh
+      - run_tests.sh
 ```
 
 ## Example pipeline DAG

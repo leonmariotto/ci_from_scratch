@@ -1,5 +1,12 @@
 # Architecture
 
+## Key decision
+
+At most, everything should be implemented from scratch. Educational project, 
+no support for untrusted code execution.
+
+## General architecture
+
 ```mermaid
 flowchart LR
     Dev[Developer] -->|Git push| Git[Git server]
