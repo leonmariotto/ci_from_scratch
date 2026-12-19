@@ -142,6 +142,134 @@ stateDiagram-v2
     Success --> [*]
 ```
 
+## Data Exchanges
+
+```mermaid
+classDiagram
+    direction TB
+    class PipelineTrigger {
+        +string ref
+    }
+    class PipelineConfig {
+        +Map jobs
+    }
+    class JobDefinition {
+        +string image
+        +string[] triggers
+        +string[] needs
+        +string[] tags
+        +int timeout
+        +string[] env
+        +string[] commands
+    }
+    class ArtifactSpec {
+        +string[] paths
+        +string expire_in
+    }
+    PipelineTrigger ..> PipelineConfig : selects revision
+    PipelineConfig "1" *-- "1..*" JobDefinition : jobs by name
+    JobDefinition "1" *-- "0..1" ArtifactSpec : artifacts
+
+    class ClaimRequest {
+        +string runner_id
+        +string[] tags
+    }
+    class JobSpecification {
+        +int job_id
+        +int pipeline_id
+        +string name
+        +int deadline
+        +string image
+        +string[] commands
+        +Map env
+    }
+    class RepositoryRevision {
+        +int id
+        +string name
+        +string url
+        +string commit
+    }
+    class Dependency {
+        +int job_id
+    }
+    ClaimRequest ..> JobSpecification : 200 response
+    JobDefinition ..> JobSpecification : resolved by orchestrator
+    PipelineTrigger "1" *-- "1" RepositoryRevision : repository
+    PipelineStatus "1" *-- "1" RepositoryRevision : repository
+    JobStatus "1" *-- "1" RepositoryRevision : repository
+    JobSpecification "1" *-- "1" RepositoryRevision : repository
+    JobSpecification "1" *-- "0..*" ArtifactSpec : artifacts
+    JobSpecification "1" *-- "0..*" Dependency : dependencies
+
+    class ExecutionReport {
+        +int exit_code
+        +string error
+    }
+    class LogChunk {
+        +int job_id
+        +int sequence_number
+        +string content
+    }
+    class ArtifactArchive {
+        +int job_id
+        +bytes content
+    }
+    class JobResult {
+        +int job_id
+        +string outcome
+        +int exit_code
+        +string error
+    }
+    JobSpecification ..> ExecutionReport : executor produces
+    ExecutionReport ..> JobResult : runner evaluates
+
+    class CancelPipeline {
+        +int pipeline_id
+    }
+    class PipelineStatus {
+        +int pipeline_id
+        +string ref
+        +string status
+        +string validation_error
+    }
+    class JobStatus {
+        +int job_id
+        +int pipeline_id
+        +string name
+        +string status
+        +string ref
+        +int exit_code
+    }
+    class RunnerSummary {
+        +string runner_id
+        +string name
+    }
+    class ActiveJob {
+        +int job_id
+        +int pipeline_id
+        +string name
+        +string repository_name
+    }
+    class RunnerStatus {
+        +string runner_id
+        +string name
+        +string[] tags
+        +datetime last_seen_at
+    }
+    class RunnerHeartbeat {
+        +string runner_id
+    }
+    PipelineTrigger ..> PipelineStatus : creates
+    CancelPipeline ..> PipelineStatus : requests cancellation
+    PipelineStatus "1" --> "0..*" JobStatus : jobs
+    JobStatus "1" *-- "0..1" RunnerSummary : runner
+    RunnerStatus "1" *-- "0..*" ActiveJob : current_jobs
+    RunnerHeartbeat ..> RunnerStatus : updates last contact
+    JobResult ..> JobStatus : finalizes
+    JobStatus "1" --> "0..*" LogChunk : logs
+    JobStatus "1" --> "0..1" ArtifactArchive : download
+```
+
 ## Failure recovery
 
 When orchestrator crash the system become unusable.

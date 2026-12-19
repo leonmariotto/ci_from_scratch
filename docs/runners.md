@@ -29,11 +29,7 @@ services:
 
 ## Job specification
 
-TODO job specification to specify
-
-- Fixed maximum parallel jobs (4).
-- Fixed CPU and memory limits options (1 cpu, 2G).
-- Use posix shell (sh, yash, dash or fish).
+See `orchestrator.md` Data Exchanges section.
 
 ## Job Executor
 
@@ -142,8 +138,7 @@ flowchart TD
 ```
 
 Monitoring runs alongside the executor. The runner always releases backend
-resources, even if reporting fails. A timeout remains the outcome if the
-executor leaves no report.
+resources, even if reporting fails.
 
 ### Failure recovery
 
