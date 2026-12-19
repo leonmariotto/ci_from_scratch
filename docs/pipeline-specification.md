@@ -11,20 +11,20 @@ Example:
 ```
 jobs:
   build:
+    image: alpine:latest
     triggers: [push, nightly]
+    timeout: 600
+
+    env:
+      - DEBUG=1
+
     commands:
       - make build
-
-  unit_tests:
-    triggers: [push, nightly]
-    needs: [build]
-    commands:
-      - make test
-
-  formal_verification:
-    triggers: [nightly]
-    commands:
-      - sby -f verification.sby
+    
+    artifacts:
+      paths:
+        - build/bin.elf
+      expire_in: 7d
 ```
 
 ## Example pipeline DAG
@@ -40,18 +40,18 @@ flowchart LR
 
 ## Job lifecycle
 
+Job management in pipeline need a state machine. When a runner claim a job, 
+the orchestrator grant it. 
+
 ```mermaid
 stateDiagram-v2
     [*] --> Pending
     Pending --> Queued: Dependencies satisfied
-    Pending --> Skipped: Dependency failed
-    Queued --> Running: Runner claims job
+    Pending --> Skipped: Dependency failed, timed out, was cancelled or skipped
+    Queued --> Running: Runner claims job and receives attempt ID and deadline
     Running --> Success: Exit code 0
     Running --> Failed: Non-zero exit code
-    Running --> TimedOut: Execution timeout
-    Running --> Lost: Lease expired
-    Lost --> Queued: Retry allowed
-    Lost --> Failed: Retries exhausted
+    Running --> TimedOut: Runner reports timeout or deadline passes without a result
     Running --> Cancelled: Cancellation
     Success --> [*]
     Failed --> [*]
