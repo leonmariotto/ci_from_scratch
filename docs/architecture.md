@@ -58,21 +58,39 @@ First architecture only have the following services running in parallel:
 
 | Failure               | Expected recovery                 |
 |-----------------------|-----------------------------------|
-| Orcherstrator crash   | Reload persisted state            |
 | Runner crash          | Wait until job deadline           |
 | Git checkout fail     | Report infra failure              |
-| Docker image unavail  | Report infra failure              |
-| Command fail          | Report exec failure               |
 | Artifact upload fail  | Retry upload within deadline      |
 | Disk is full          | Fail operation and expose error   |
 | Container survive     | Reconcil orphan container startup |
-| Git hook cant reach   | Record event                      |
 
 
-## Trust boundaries
+## Job execution sequence diagram
 
-- Use static service tokens for repository authentication.
-- Use restricted workspace mounts.
+```mermaid
+sequenceDiagram
+    participant O as Orchestrator
+    participant R as Runner Agent
+    participant D as Docker Engine
+    participant E as Job Executor
+    participant G as Git Server
 
-
+    R->>O: POST /jobs/claim (tags)
+    O-->>R: Job specification
+    R->>D: Create workspace volume
+    R->>D: Create and start container
+    D->>E: Send job.json specification
+    E->>G: Clone repository
+    G-->>E: Repository data
+    E->>E: Checkout commit and execute scripts
+    loop Execution
+        R->>D: Read execution logs
+        R->>O: Report logs and heartbeat
+    end
+    E-->>D: Exit code
+    D-->>R: Execution result
+    R->>D: Retrieve artifacts
+    R->>O: Upload artifacts and report result
+    R->>D: Remove container and volume
+```
 

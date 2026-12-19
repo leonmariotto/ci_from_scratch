@@ -6,6 +6,8 @@
 `post-receive` run after push, therefore a pipeline failre can't undo the push.
 Check out **https://git-scm.com/docs/githooks**  documentation.
 
+Git hook cant reach -> record event
+
 ## Open questions
 
 - Where live the stored repository ?

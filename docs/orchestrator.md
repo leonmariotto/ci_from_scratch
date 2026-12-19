@@ -92,9 +92,8 @@ sequenceDiagram
     participant O as Orchestrator
 
     R->>O: POST /jobs/claim
-    O-->>R: Job ID, commit SHA, execution configuration and deadline
-    R->>R: Check out the specified commit
-    R->>R: Execute commands in an ephemeral container
+    O-->>R: Job specification
+    R->>R: Forward job spec to a job executor, collect output
     R->>O: POST /jobs/{id}/logs
     O-->>R: Logs received
     opt Job produces artifacts
@@ -142,3 +141,7 @@ stateDiagram-v2
     Cancelled --> [*]
     Success --> [*]
 ```
+
+## Failure recovery
+
+When orchestrator crash the system become unusable.
