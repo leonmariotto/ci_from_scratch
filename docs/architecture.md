@@ -2,8 +2,9 @@
 
 ## Key decision
 
-At most, everything should be implemented from scratch. Educational project, 
-no support for untrusted code execution.
+- No support for untrusted code execution.
+- Future support for HIL.
+- Don't use 
 
 ## General architecture
 
@@ -24,7 +25,7 @@ flowchart LR
 
 ## Dependencies
 
-- Using CGit as a git service, and git hook to trigger pipeline.
+- Using OpenSSH git-shell, and git hook to trigger pipeline.
 - Use Docker compose for services deployment.
 - Use python as the scripting language, with the following dependencies.
 
@@ -46,12 +47,32 @@ flowchart LR
 
 ## Services
 
-First architecture only have 3 services running in parallel:
+First architecture only have the following services running in parallel:
 
 - Git server
-- Orchestrator
+- Orchestrator (include persistent db)
 - Runner
+- Dashboard
 
+## Failure recovery
+
+| Failure               | Expected recovery                 |
+|-----------------------|-----------------------------------|
+| Orcherstrator crash   | Reload persisted state            |
+| Runner crash          | Wait until job deadline           |
+| Git checkout fail     | Report infra failure              |
+| Docker image unavail  | Report infra failure              |
+| Command fail          | Report exec failure               |
+| Artifact upload fail  | Retry upload within deadline      |
+| Disk is full          | Fail operation and expose error   |
+| Container survive     | Reconcil orphan container startup |
+| Git hook cant reach   | Record event                      |
+
+
+## Trust boundaries
+
+- Use static service tokens for repository authentication.
+- Use restricted workspace mounts.
 
 
 

@@ -1,4 +1,8 @@
-# Pipelines specification
+# Orchestrator
+
+Orchestrator runs pipelines. 
+Pipelines can run asynchronously, however there is only a single orchestrator.
+Implementation should make use of python coroutine.
 
 ## Pipeline description
 
@@ -35,6 +39,10 @@ jobs:
 ```
 
 ## Example pipeline DAG
+
+- DAG need validation.
+- a JobScheduler determine which jobs are eligible for execution (FIFO).
+- a JobDispatcher assign eligible jobs to compatible runners.
 
 ```mermaid
 flowchart LR
@@ -99,4 +107,36 @@ sequenceDiagram
         O-->>R: Result acknowledged
     end
     R->>R: Remove container and workspace
+```
+
+## Pipeline execution state
+
+Decisions:
+- a job that timeout is failed.
+- a job that failed cancel all the dependant subsequent jobs. Independent 
+branch can continue execution.
+- when all jobs are skipped the pipeline is failed.
+- an invalid configuration led to a failed pipeline.
+- the final pipeline state is computed after all jobs are terminal.
+- failure take precedence over cancellation.
+
+```mermaid
+stateDiagram-v2
+    state Outcome <<choice>>
+    [*] --> Created
+    Created --> Validating
+    Validating --> Failed: Invalid configuration or DAG
+    Validating --> Queued: Runnable jobs available
+    Validating --> Outcome: All jobs skipped
+    Queued --> Running: First job claimed
+    Queued --> Cancelling: Cancellation requested
+    Running --> Cancelling: Cancellation requested
+    Running --> Outcome: All jobs terminal
+    Cancelling --> Outcome: All jobs terminal
+    Outcome --> Failed: Any failure or timeout, or all jobs skipped
+    Outcome --> Cancelled: Otherwise, cancellation requested
+    Outcome --> Success: Otherwise
+    Failed --> [*]
+    Cancelled --> [*]
+    Success --> [*]
 ```

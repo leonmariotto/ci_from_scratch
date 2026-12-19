@@ -1,7 +1,10 @@
 # Git Server
 
 - OpenSSH with git-shell.
-- A post-receive hook to trigger pipelines using orchestrator API.
+- A `post-receive` hook to trigger pipelines using orchestrator API.
+
+`post-receive` run after push, therefore a pipeline failre can't undo the push.
+Check out **https://git-scm.com/docs/githooks**  documentation.
 
 ## Open questions
 
