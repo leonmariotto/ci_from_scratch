@@ -102,19 +102,48 @@ After job executor completion and output collection, runner must forward it to
 orchestrator. See `orchestrator.md` for the protocol contract between 
 orchestrator and runners.
 
-TODO flowchart
+Each of the runner's four execution slots follows this loop independently.
+The runner handles all communication with the orchestrator. The backend starts
+the Job Executor and exposes its logs, exit status and outputs to the runner.
 
 ```mermaid
 flowchart TD
-    Start([Worker starts]) --> Claim[POST /jobs/claim]
-    Claim -->|204 No compatible job| Wait[Wait before polling again]
+    Free([Slot available]) --> Claim[POST /jobs/claim with runner tags]
+    Claim -->|204 No compatible job| Wait[Wait until the next poll]
     Wait --> Claim
-    Claim -->|200 Job assigned| JobExec[Start a Job Executor backend]
-    FailedUpload --> Report[Report outcome using the job ID]
-    Outputs -->|Uploads complete or none required| Report
-    Report --> Cleanup[Remove container and workspace]
-    Cleanup --> Claim
+    Claim -->|200 Job assigned| Select[Select a compatible execution backend]
+    Select --> Start["backend.start(specification, image)"]
+    Start -->|Provisioning failed| Fail[Record infrastructure failure]
+    Start -->|Started| Monitor["Forward backend.stream_logs() to the orchestrator"]
+    Start -->|job.json| Parse
+
+    subgraph Executor[Job Executor]
+        Parse[Parse job.json] --> Checkout[Clone repository and check out the specified commit]
+        Checkout --> Run[Execute job commands]
+        Run --> Exit[Exit with status and leave outputs for collection]
+        Parse -->|Invalid specification| Exit
+        Checkout -->|Checkout failed| Exit
+    end
+
+    Monitor --> Poll{"backend.poll()"}
+    Exit -.->|Exit status| Poll
+    Poll -->|Still running| Deadline{Deadline reached?}
+    Deadline -->|No| Monitor
+    Deadline -->|Yes| Stop["Call backend.cancel() and record timeout"]
+    Stop --> Collect
+    Poll -->|Exited| Collect["backend.collect_outputs()"]
+    Collect -->|Collection failed| Fail
+    Collect -->|Report and available artifacts| Upload[Finish uploading logs and artifacts]
+    Upload -->|Required upload failed| Fail
+    Upload -->|Complete| Report[Report outcome to orchestrator using job ID]
+    Fail --> Report
+    Report -->|Accepted or rejected as late| Cleanup["backend.cleanup()"]
+    Cleanup --> Free
 ```
+
+Monitoring runs alongside the executor. The runner always releases backend
+resources, even if reporting fails. A timeout remains the outcome if the
+executor leaves no report.
 
 ### Failure recovery
 
