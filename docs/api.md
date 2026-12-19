@@ -31,30 +31,36 @@ proceed to next job if any.
 ## Orchestrator and runner API contracts
 
 `POST /jobs/claim` can accept:
-```
+```json
+{
     "runner_id": "001",
     "tags": ["linux", "docker"]
+}
 ```
 and return
-```
+```json
 {
-    "jobs_id": 42,
+    "job_id": 42,
     "deadline": 42424242424242,
     "repository" : {
         "url": "ssh://git@server/project.git",
         "commit": "abc123.."
-    }
+    },
     "image": "alpine:latest",
     "commands": [
         "pytest"
-    ]
+    ],
     "env": {},
     "artifacts": [],
     "dependencies": []
 }
 ```
 
-With this possible HTTP code:
+The runner uses `job_id` as `{id}` for logs, artifacts and results. Only the
+assigned runner can finalize a running job before its deadline. Late results
+cannot change a terminal state.
+
+Possible HTTP responses
 
 | Status   | Meaning                           |
 |----------|-----------------------------------|
@@ -62,7 +68,7 @@ With this possible HTTP code:
 | 204      | No compatible job available       |
 | 401      | Invalid credentials               |
 | 403      | Runner unauthorized               |
-| 409      | Invalid state or stale attempt    |
+| 409      | Job already terminal or expired   |
 | 422      | Invalid request                   |
 
 

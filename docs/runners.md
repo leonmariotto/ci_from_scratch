@@ -31,7 +31,7 @@ flowchart TD
     Pass --> Logs
     Logs --> Outputs[Upload declared artifacts when available]
     Outputs -->|Required upload failed| FailedUpload[Mark successful execution as failed]
-    FailedUpload --> Report[Report outcome with attempt ID]
+    FailedUpload --> Report[Report outcome using the job ID]
     Outputs -->|Uploads complete or none required| Report
     Report --> Cleanup[Remove container and workspace]
     Cleanup --> Claim

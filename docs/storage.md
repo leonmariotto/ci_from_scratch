@@ -38,6 +38,11 @@ erDiagram
         text status
         text config_json
         integer timeout_seconds
+        integer runner_id FK
+        datetime claimed_at
+        datetime deadline
+        datetime finished_at
+        integer exit_code
     }
     JOB_DEPENDENCY {
         integer job_id PK, FK
@@ -49,25 +54,15 @@ erDiagram
         text tags_json
         datetime last_seen_at
     }
-    JOB_ATTEMPT {
-        text id PK
-        integer job_id FK
-        integer runner_id FK
-        datetime claimed_at
-        datetime deadline
-        datetime finished_at
-        text outcome
-        integer exit_code
-    }
     ARTIFACT {
         integer id PK
-        text attempt_id FK
+        integer job_id FK
         text storage_path
         integer size_bytes
         datetime expires_at
     }
     LOG_CHUNK {
-        text attempt_id PK, FK
+        integer job_id PK, FK
         integer sequence_number PK
         text content
     }
@@ -76,8 +71,7 @@ erDiagram
     PIPELINE ||--o{ JOB : contains
     JOB ||--o{ JOB_DEPENDENCY : requires
     JOB ||--o{ JOB_DEPENDENCY : "is prerequisite for"
-    JOB ||--o{ JOB_ATTEMPT : executes
-    RUNNER ||--o{ JOB_ATTEMPT : performs
-    JOB_ATTEMPT ||--o{ ARTIFACT : produces
-    JOB_ATTEMPT ||--o{ LOG_CHUNK : emits
+    RUNNER o|--o{ JOB : executes
+    JOB ||--o{ ARTIFACT : produces
+    JOB ||--o{ LOG_CHUNK : emits
 ```

@@ -50,13 +50,15 @@ Use FIFO scheme internally, no priority.
 
 ## Job dispatcher
 
-The JobDispatcher is responsible of selecting runner for a job, it check 
-compatible tag, answer to a `POST /job/claim` and update the job state.
+On `POST /jobs/claim`, the dispatcher selects a queued job matching the runner's
+tags. It atomically records the runner ID, claim time and deadline and moves
+the job to `Running`.
 
 ## Job lifecycle
 
-Job management in pipeline need a state machine. When a runner claim a job, 
-the orchestrator grant it. 
+Each job runs at most once. A claimed job never returns to the queue.
+If the runner crashes, the orchestrator marks the job `TimedOut` at its deadline.
+
 Whole pipeline can be cancelled, and this have to be propagated to jobs states.
 No mechanism exists for runners to know that the job has been cancelled, once 
 a runner is started, it must run to completion, error or timeout.
@@ -68,7 +70,7 @@ stateDiagram-v2
     Pending --> Skipped: Dependency failed, timed out, was cancelled or skipped
     Pending --> Cancelled: Pipeline cancelled
     Queued --> Cancelled: Pipeline cancelled
-    Queued --> Running: Runner receives attempt ID and deadline
+    Queued --> Running: Runner receives job ID and deadline
     Running --> Cancelled: Pipeline cancelled
     Running --> Success: Exit code 0 and required outputs available
     Running --> Failed: Execution or required upload failed
@@ -90,7 +92,7 @@ sequenceDiagram
     participant O as Orchestrator
 
     R->>O: POST /jobs/claim
-    O-->>R: Job, commit SHA, attempt ID and deadline
+    O-->>R: Job ID, commit SHA, execution configuration and deadline
     R->>R: Check out the specified commit
     R->>R: Execute commands in an ephemeral container
     R->>O: POST /jobs/{id}/logs
@@ -99,10 +101,10 @@ sequenceDiagram
         R->>O: POST /jobs/{id}/artifacts
         O-->>R: Artifacts available
     end
-    R->>O: POST /jobs/{id}/result with attempt ID and outcome
+    R->>O: POST /jobs/{id}/result with outcome
     alt Job already cancelled or timed out
         O-->>R: Reject late result and preserve terminal state
-    else Active attempt
+    else Job still running before its deadline
         O->>O: Finalize job and evaluate dependent jobs
         O-->>R: Result acknowledged
     end
