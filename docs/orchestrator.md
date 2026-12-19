@@ -4,6 +4,19 @@ Orchestrator runs pipelines.
 Pipelines can run asynchronously, however there is only a single orchestrator.
 Implementation should make use of python coroutine.
 
+The following docker-compose snippet should allow other container in the ci 
+network to resolv `orchestrator.ci.internal`:
+```
+  orchestrator:
+    build: ./orchestrator
+    environment:
+      GIT_SERVER_URL: http://git.ci.internal:8080
+    networks:
+      ci:
+        aliases:
+          - orchestrator.ci.internal
+```
+
 ## Pipeline description
 
 When a pipeline is requested, a repository is always associated with it. The 
