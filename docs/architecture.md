@@ -1,13 +1,5 @@
 # Architecture
 
-## Key decision
-
-- No support for untrusted code execution.
-- Future support for HIL.
-- Don't use 
-
-## General architecture
-
 ```mermaid
 flowchart LR
     Dev[Developer] -->|Git push| Git[Git server]

@@ -68,6 +68,7 @@ erDiagram
         datetime deadline
         datetime finished_at
         integer exit_code
+        text error
     }
     JOB_DEPENDENCY {
         integer job_id PK, FK
@@ -220,9 +221,9 @@ a runner have started a job, it must run to completion, error or timeout.
 ```mermaid
 stateDiagram-v2
     [*] --> Pending
+    Pending --> Cancelled: Pipeline cancelled
     Pending --> Queued: Dependencies satisfied
     Pending --> Skipped: Dependency failed, timed out, was cancelled or skipped
-    Pending --> Cancelled: Pipeline cancelled
     Queued --> Cancelled: Pipeline cancelled
     Queued --> Running: Runner receives job ID and deadline
     Running --> Cancelled: Pipeline cancelled
