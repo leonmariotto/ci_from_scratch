@@ -154,14 +154,17 @@ file `.ci.yml` is read and parsed by the orchestrator. From it, a DAG is
 extracted, and the orchestrator start executing jobs, with respects to 
 dependencies.
 
-The `.ci.yml` need a syntax validation, and then a DAG validation. Missing 
-file, syntax failure or DAG errors result in error, pipeline is failed and 
-no job is launched.
+The `.ci.yml` need a syntax validation, and then a DAG validation. Syntax 
+failure or DAG errors result in error, pipeline is failed and no job is 
+launched.
+
+A missing `.ci.yml` just don't generate a pipeline, but it gives no error.
 
 Triggers list is strict, only listed events source can trigger the job.
 
-Example:
 ```
+# Sample
+
 jobs:
   build:
     image: alpine:latest
@@ -188,26 +191,24 @@ jobs:
       - run_tests.sh
 ```
 
-## Job schedulling
+## JobScheduler and JobDispatcher
 
-A separate component JobScheduller is responsible of selecting jobs that are 
+A separate component JobScheduler is responsible of selecting jobs that are 
 ready to run from the DAG. The component then send the job to the dispatcher.
 Use FIFO scheme internally, no priority.
 
-## Job dispatcher
-
-On `POST /jobs/claim`, the dispatcher selects a queued job matching the runner's
-tags. It atomically records the runner ID, claim time and deadline and moves
-the job to `Running`.
+The dispatcher selects a queued job matching the runner's tags. It atomically 
+records the runner ID, claim time and deadline and moves the job to `Running`.
 
 ## Job lifecycle
 
 Each job runs at most once. A claimed job never returns to the queue.
-If the runner crashes, the orchestrator marks the job `TimedOut` at its deadline.
+If the runner crashes or job failed to complete, the orchestrator marks the job 
+`TimedOut` at its deadline.
 
 Whole pipeline can be cancelled, and this have to be propagated to jobs states.
 No mechanism exists for runners to know that the job has been cancelled, once 
-a runner is started, it must run to completion, error or timeout.
+a runner have started a job, it must run to completion, error or timeout.
 
 ```mermaid
 stateDiagram-v2
@@ -258,7 +259,6 @@ sequenceDiagram
 
 ## Pipeline execution state
 
-Decisions:
 - A job that failed skip all the dependant subsequent jobs. Independent 
 branch can continue execution.
 - When all jobs are skipped the pipeline is failed.

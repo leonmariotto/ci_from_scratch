@@ -61,17 +61,6 @@ First architecture only have the following services running in parallel:
 - Runner
 - Dashboard
 
-## Failure recovery
-
-| Failure               | Expected recovery                 |
-|-----------------------|-----------------------------------|
-| Runner crash          | Wait until job deadline           |
-| Git checkout fail     | Report infra failure              |
-| Artifact upload fail  | Retry upload within deadline      |
-| Disk is full          | Fail operation and expose error   |
-| Container survive     | Reconcil orphan container startup |
-
-
 ## Job execution sequence diagram
 
 ```mermaid
@@ -85,8 +74,8 @@ sequenceDiagram
     R->>O: POST /jobs/claim (tags)
     O-->>R: Job specification
     R->>D: Create workspace volume
-    R->>D: Create and start container
-    D->>E: Send job.json specification
+    R->>D: Create and start execution backend, record it
+    D->>E: Create job.sh commands from job specification and send it
     E->>G: Clone repository
     G-->>E: Repository data
     E->>E: Checkout commit and execute scripts
