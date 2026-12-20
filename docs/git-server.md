@@ -14,13 +14,26 @@ services:
         aliases:
           - git.ci.internal
     volumes:
-        git-data:/data
+      - git-data:/data
 ```
 
 ## Storage
 
-Repository are stored in the mounted git-data volume. Some persistent state 
-may be added later, to ensure consistent pipeline trigger.
+The Git server owns the `git-data` volume mounted at `/data`. Store each bare
+repository under `/data/repositories/<name>.git`, including its hooks. Mount
+the same volume when replacing the service container.
+
+```mermaid
+flowchart LR
+    API[Repository management] -->|Create or delete| Repo[(Bare repositories)]
+    SSH[git-shell] -->|Push or fetch| Repo
+    Repo -->|Ref update| Hook[post-receive hook]
+    Hook -->|POST /pipelines| O[Orchestrator]
+```
+
+The hook currently sends triggers directly. If the orchestrator is unavailable,
+the push remains in Git but the trigger can be lost. A future retry queue
+would persist pending events on this volume until the orchestrator acknowledges them.
 
 ## HTTP server
 

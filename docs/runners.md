@@ -1,14 +1,40 @@
 # Runners
 
-## Initial state and failure recovery
+## Storage
 
-Runner should load persistent state in the DB, it contains docker containers 
-volumes and metadata. Then, runner must cleanup containers and resources left.
+Each runner instance mounts its own persistent volume at `/data`. The Compose
+example below shows one instance. Give additional instances distinct volumes
+and stable runner IDs.
 
-If DB don't exist runner must create it, a dedicated volume per instance is 
-needed to store this persistent runner states.
+The local SQLite database at `/data/runner.db` tracks each job ID, container ID
+and workspace volume name for cleanup. Docker owns the containers and workspace
+contents. The [orchestrator](orchestrator.md#storage) owns job status and deadlines.
 
-Job container (docker backend) do not have automatic restart.
+```mermaid
+erDiagram
+    JOB_RESOURCES {
+        integer job_id PK
+        text container_id UK "Nullable until container creation"
+        text workspace_volume_name UK "Nullable until volume creation"
+    }
+```
+
+### Startup and cleanup
+
+Open or initialize the local database before claiming jobs. Label containers
+and volumes with the runner and job IDs so cleanup can find resources even
+if the runner crashed before recording their IDs.
+
+On startup, compare the records with Docker resources owned by this runner.
+Stop and remove leftover job containers, remove their workspace volumes,
+then clear the corresponding records. Repeating cleanup after another crash
+must be safe. 
+
+The runner does not replay interrupted jobs. The orchestrator expires any
+claims still running at their original deadlines. 
+
+Job containers have automatic restart disabled. A failure in job execution is 
+propagated to runner, whose treat the job as failed.
 
 ## Docker outside of Docker
 
@@ -30,6 +56,7 @@ services:
       RUNNER_NETWORK: ci-network
       DOCKER_HOST: unix:///var/run/docker.sock
     volumes:
+      - runner-data:/data
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - ci
@@ -38,10 +65,6 @@ services:
 ## Job specification
 
 See `orchestrator.md` Data Exchanges section.
-
-### Failure
-
-A failure in job execution is propagated to runner.
 
 ## Backend Interface
 

@@ -9,6 +9,8 @@ network to resolv `orchestrator.ci.internal`:
 ```
   orchestrator:
     build: ./orchestrator
+    volumes:
+      - orchestrator-data:/data
     environment:
       GIT_SERVER_URL: http://git.ci.internal:8080
     networks:
@@ -17,17 +19,133 @@ network to resolv `orchestrator.ci.internal`:
           - orchestrator.ci.internal
 ```
 
-## Persistent state and failure recovery
+## Storage
 
-At boot, orchestrator should load it's persistent state. If the DB is empty, 
-it should create it. If failed to create it, it should record the error and 
-exit in error.
+Mount `orchestrator-data` at `/data`. SQLite holds the authoritative pipeline
+state. Only the orchestrator accesses this volume. Runners upload outputs
+through the [HTTP API](api.md).
 
-The persistent state should keep everything needed to orchestrator to 
-reconstruct pipeline execution state.
+| Path | Contents |
+|---|---|
+| `/data/orchestrator.db` | Pipeline and job state, dependencies, runner records, log chunks and artifact metadata |
+| `/data/artifacts/<pipeline_id>/<job_id>/artifacts.tar.gz` | Published job archive |
+| `/data/logs/<pipeline_id>/<job_id>.logs` | Completed job log |
 
-A failure should always exit the main process in error, so upper layer  
-restart the service.
+### SQLite schema
+
+Store durations in seconds and timestamps as Unix seconds.
+
+```mermaid
+erDiagram
+    REPOSITORY {
+        integer id PK
+        text name
+        text clone_url
+    }
+    PIPELINE {
+        integer id PK
+        integer repository_id FK
+        text commit_sha
+        text ref
+        text trigger_kind
+        text config_yaml
+        text validation_error
+        text status
+        datetime created_at
+        datetime cancel_requested_at
+        datetime finished_at
+    }
+    JOB {
+        integer id PK
+        integer pipeline_id FK
+        text name
+        text status
+        text config_json
+        integer timeout_seconds
+        integer runner_id FK
+        datetime queued_at
+        datetime claimed_at
+        datetime deadline
+        datetime finished_at
+        integer exit_code
+    }
+    JOB_DEPENDENCY {
+        integer job_id PK, FK
+        integer prerequisite_job_id PK, FK
+    }
+    RUNNER {
+        integer id PK
+        text name
+        text tags_json
+        datetime last_seen_at
+    }
+    ARTIFACT {
+        integer id PK
+        integer job_id FK
+        text storage_path
+        integer size_bytes
+        datetime expires_at
+    }
+    LOG_CHUNK {
+        integer job_id PK, FK
+        integer sequence_number PK
+        text content
+    }
+
+    REPOSITORY ||--o{ PIPELINE : triggers
+    PIPELINE ||--o{ JOB : contains
+    JOB ||--o{ JOB_DEPENDENCY : requires
+    JOB ||--o{ JOB_DEPENDENCY : "is prerequisite for"
+    RUNNER o|--o{ JOB : executes
+    JOB ||--o{ ARTIFACT : produces
+    JOB ||--o{ LOG_CHUNK : emits
+```
+
+### Logs and artifacts
+
+Runners forward numbered log chunks during execution. Stage them in
+`LOG_CHUNK`, deduplicating by job ID and sequence number. After execution,
+assemble the final log in sequence order and publish it by renaming a
+temporary file. Delete staged chunks only after the final file is available.
+
+SQLite and the filesystem cannot commit an artifact upload in one transaction.
+Use this publication sequence so dependent jobs only see complete archives.
+
+```mermaid
+sequenceDiagram
+    participant R as Runner
+    participant O as Orchestrator
+    participant F as Filesystem
+    participant DB as SQLite
+    R->>O: Upload artifact archive
+    O->>F: Write temporary file beside destination
+    O->>O: Validate size and optional checksum
+    alt Invalid archive
+        O->>F: Remove temporary file
+        O-->>R: Reject upload
+    else Valid archive
+        O->>F: Atomically rename to final path
+        O->>DB: Commit artifact metadata and expiry
+        O-->>R: Acknowledge upload
+    end
+```
+
+Accept a successful result only when all required outputs are available.
+Apply a retention period to every stored log and archive.
+
+### Startup and failure recovery
+
+Open or initialize the database. If initialization or recovery fails
+irrecoverably, log the error and exit with a nonzero status so the service
+supervisor can restart the orchestrator.
+
+Before accepting requests, reconcile temporary files and published archives
+with SQLite. Remove abandoned uploads and archives without committed metadata.
+Treat a missing file as unavailable even if its metadata exists.
+
+Rebuild scheduling state from persisted jobs and dependencies. Expire overdue
+claims, keep other running jobs assigned with their original deadlines, and
+reevaluate pending jobs and pipeline outcomes. Never requeue a claimed job.
 
 ## Pipeline description
 

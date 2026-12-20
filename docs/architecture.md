@@ -13,7 +13,9 @@ flowchart LR
     Dev[Developer] -->|Git push| Git[Git server]
     Git -->|Post-receive hook| O[Orchestrator]
     O -->|Fetch .ci.yml| Git
-    O --> DB[(SQLite)]
+    Git --> Repos[(Bare repositories)]
+    O --> DB[(Pipeline SQLite and outputs)]
+    R --> Local[(Runner SQLite)]
     R[Runner] -->|Claim jobs| O
     R -->|Logs and results| O
     R -->|Check out revision| Git
@@ -22,6 +24,11 @@ flowchart LR
     Docker --> J2[Job container B]
     UI[Dashboard] --> O
 ```
+
+Each service owns its volume. See [Git server storage](git-server.md#storage),
+[orchestrator storage](orchestrator.md#storage) and [runner storage](runners.md#storage)
+for the data each service keeps across restarts. The dashboard reads from the
+orchestrator API.
 
 ## Dependencies
 
