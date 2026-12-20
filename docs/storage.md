@@ -9,6 +9,8 @@
 - Setup log retention (per job, per repo?)
 - Logs streamed or uploaded after execution ? Or both ?
 
+Time unit is second, and timestamp are UNIX timestamp.
+
 Start with filesystem storage, object storage wait.
 
 ```mermaid
@@ -39,6 +41,7 @@ erDiagram
         text config_json
         integer timeout_seconds
         integer runner_id FK
+        datetime queued_at
         datetime claimed_at
         datetime deadline
         datetime finished_at

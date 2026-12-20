@@ -31,12 +31,6 @@ services:
 
 See `orchestrator.md` Data Exchanges section.
 
-## Job Executor
-
-A separate component is responsible of job execution. It receive a job.json 
-specification, parse it and use it to execute the job. **It's not implementing 
-a whole HTTP server**, it's only parse the job specification and execute it.
-
 ### Failure
 
 A failure in job execution is propagated to runner.
@@ -77,9 +71,12 @@ class ExecutionBackend(ABC):
         """Release execution resources."""
 ```
 Each backend implements these operations to their underlying infrastructure.
+Resources allocation (docker image, ...) failure should propagate.
 
-The docker backend interface "start" must read part of the job specification 
-and launch a container. Docker image not available must propagate error. 
+### Job specification parsing
+
+The backend is responsible of parsing the job specification and generating a 
+POSIX shell `job.sh`, that is then sent to execution to the backend. 
 
 ## Runner
 

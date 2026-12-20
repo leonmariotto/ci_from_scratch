@@ -28,6 +28,8 @@ The `.ci.yml` need a syntax validation, and then a DAG validation. Missing
 file, syntax failure or DAG errors result in error, pipeline is failed and 
 no job is launched.
 
+Triggers list is strict, only listed events source can trigger the job.
+
 Example:
 ```
 jobs:
@@ -48,6 +50,7 @@ jobs:
       expire_in: 7d
 
   hw_tests:
+    triggers: [nightly]
     needs: [build]
     tags: [hil, stm32]
     commands:
