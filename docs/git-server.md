@@ -37,7 +37,27 @@ would persist pending events on this volume until the orchestrator acknowledges 
 
 ## Authorization
 
-TODO specify checkout ownership, SSH credential and host-key verification.
+### SSH key at deployments
+
+When building the instance, docker compose must provision it with a valid host 
+developper public key. So host developper is able to authticate via ssh.
+
+A provisioned admin token may be added to provisioning soon to authenticate 
+repository level operation (`/repositories`).
+
+### Anonymous read access
+
+The FastAPI HTTP server forward `git-upload-pack` request to Git server 
+directly. No access token required, nothing. Later we may introduce a 
+token-based authentication.
+
+The command :
+```
+git clone http://git.ci.internal/project.git
+```
+is therefore perfectly valid.
+
+This is used for ephemeral container, orchestrator and runner.
 
 ## .ci.yml fetch
 
@@ -55,6 +75,12 @@ Endpoint to create and delete repository exists.
 | `GET /repositories`           | List repositories             |
 | `GET /repositories/{id}`      | Retrieve repository metadata  |
 | `DELETE /repositories/{id}`   | Delete a repository           |
+| `GET /git/git-upload-pack`    | Delete a repository           |
+| `GET /git/{repository}/info/refs` | Reference and service discovery |
+| `POST /git/{repository}/git-upload-pack` | Clone and fetch |
+
+The `/git/` endpoint forward command to git-http-backend which is a CGI 
+executable, not another HTTP server.
 
 ```mermaid
 flowchart TD
