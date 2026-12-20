@@ -289,6 +289,56 @@ stateDiagram-v2
     Success --> [*]
 ```
 
+## Internal runtime data structures
+
+SQLite remains the source of truth. After a restart, the orchestrator rebuilds
+scheduling state from persisted records. The two maps in
+`DependencyGraph` index the same edges by job ID in opposite directions.
+
+```mermaid
+classDiagram
+    class PipelineExecution {
+        +int pipeline_id
+        +PipelineState state
+        +TriggerKind trigger_kind
+        +datetime created_at
+        +datetime cancel_requested_at
+        +datetime finished_at
+    }
+    class JobExecution {
+        +int job_id
+        +JobState state
+        +datetime queued_at
+        +datetime finished_at
+        +int exit_code
+        +string error
+    }
+    class JobAssignment {
+        +int runner_id
+        +datetime claimed_at
+        +datetime deadline
+    }
+    class DependencyGraph {
+        +Map prerequisites
+        +Map dependents
+    }
+    class ArtifactMetadata {
+        +int artifact_id
+        +string storage_path
+        +int size_bytes
+        +datetime expires_at
+    }
+
+    PipelineExecution "1" *-- "0..*" JobExecution : jobs
+    PipelineExecution "1" *-- "0..1" DependencyGraph : dependencies
+    JobExecution "1" *-- "0..1" JobAssignment : assignment
+    JobExecution "1" *-- "0..*" ArtifactMetadata : artifacts
+    JobExecution --> JobDefinition : configuration
+    JobAssignment --> RunnerSummary : assigned runner
+```
+
+[Data Exchanges](#data-exchanges) defines `JobDefinition` and `RunnerSummary`.
+
 ## Data Exchanges
 
 Authoritative data structure specification.
