@@ -56,6 +56,25 @@ flowchart TD
     G -->|Push / Fetch| R
 ```
 
+### Repository creation and first push
+
+```mermaid
+sequenceDiagram
+    participant C as API client
+    participant Git as Git client
+    participant G as Git server
+    participant O as Orchestrator
+
+    C->>G: POST /repositories
+    G->>G: Create bare repository and install post-receive hook
+    G-->>C: Repository created
+    Git->>G: Push commit containing .ci.yml over SSH
+    G->>G: Update ref and run post-receive hook
+    G->>O: POST /pipelines (repository, ref, commit SHA)
+    O-->>G: Pipeline ID
+    G-->>Git: Push complete
+```
+
 ### Merge endpoints
 
 (optional !)
