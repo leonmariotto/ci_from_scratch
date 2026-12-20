@@ -19,7 +19,7 @@ flowchart LR
     R[Runner] -->|Claim jobs| O
     R -->|Logs and results| O
     R -->|Check out revision| Git
-    R --> Docker[Docker Engine]
+    R --> Docker[Docker Backend]
     Docker --> J1[Job container A]
     Docker --> J2[Job container B]
     UI[Dashboard] --> O

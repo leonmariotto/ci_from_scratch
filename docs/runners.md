@@ -53,7 +53,7 @@ services:
     environment:
       ORCHESTRATOR_URL: http://orchestrator.ci.internal:8000
       RUNNER_EXECUTOR: docker
-      RUNNER_NETWORK: ci-network
+      RUNNER_NETWORK: ci
       DOCKER_HOST: unix:///var/run/docker.sock
     volumes:
       - runner-data:/data
@@ -69,8 +69,7 @@ See `orchestrator.md` Data Exchanges section.
 ## Backend Interface
 
 A runner can manage multiple backend interface : DockerInterface, 
-NativeInterface, RemoteInterface. The interface is a python Protocol 
-implemented like this :
+NativeInterface, RemoteInterface. The interface is implemented like this :
 
 ```
 from abc import ABC, abstractmethod

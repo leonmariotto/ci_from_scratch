@@ -170,6 +170,8 @@ jobs:
     image: alpine:latest
     triggers: [push, nightly]
     timeout: 600
+    tags: [docker]
+    needs: [build]
 
     env:
       - DEBUG=1
@@ -182,13 +184,13 @@ jobs:
         - build/bin.elf
       expire_in: 7d
 
-  hw_tests:
-    triggers: [nightly]
+  tests:
+    triggers: [push, nightly]
     needs: [build]
-    tags: [hil, stm32]
+    tags: [docker]
+
     commands:
-      - flash.sh
-      - run_tests.sh
+      - run_tests.sh build/bin.elf
 ```
 
 ## JobScheduler and JobDispatcher
