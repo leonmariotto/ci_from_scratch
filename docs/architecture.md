@@ -85,7 +85,7 @@ sequenceDiagram
     E->>E: Checkout commit and execute scripts
     loop Execution
         R->>D: Read execution logs
-        R->>O: Report logs and heartbeat
+        R->>O: Report logs
     end
     E-->>D: Exit code
     D-->>R: Execution result

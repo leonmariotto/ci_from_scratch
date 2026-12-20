@@ -33,7 +33,7 @@ proceed to next job if any.
 `POST /jobs/claim` can accept:
 ```json
 {
-    "runner_id": "001",
+    "runner_id": 1
     "tags": ["linux", "docker"]
 }
 ```

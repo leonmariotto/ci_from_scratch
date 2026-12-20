@@ -273,15 +273,11 @@ classDiagram
         +string[] tags
         +datetime last_seen_at
     }
-    class RunnerHeartbeat {
-        +string runner_id
-    }
     PipelineTrigger ..> PipelineStatus : creates
     CancelPipeline ..> PipelineStatus : requests cancellation
     PipelineStatus "1" --> "0..*" JobStatus : jobs
     JobStatus "1" *-- "0..1" RunnerSummary : runner
     RunnerStatus "1" *-- "0..*" ActiveJob : current_jobs
-    RunnerHeartbeat ..> RunnerStatus : updates last contact
     JobResult ..> JobStatus : finalizes
     JobStatus "1" --> "0..*" LogChunk : logs
     JobStatus "1" --> "0..1" ArtifactArchive : download
