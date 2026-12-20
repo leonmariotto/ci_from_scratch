@@ -216,12 +216,15 @@ jobs:
 | triggers             | List[String]        | Y         |           | Trigger kinds for which the job is executed.             |
 | needs                | List[String]        | Y         |           | Jobs that must complete successfully before execution.   |
 | timeout              | Integer             | N         | 600s      | Maximum job execution duration, in seconds.              |
-| tags                 | List[String]        | Y         |           | Tags required on a runner to execute the job.            |
+| tags                 | List[String]        | N         | []        | Tags required on a runner to execute the job.            |
 | env                  | List[String]        | N         | []        | Environment variables defined as KEY=VALUE pairs.        |
 | commands             | List[String]        | Y         |           | Ordered list of shell commands to execute.               |
 | artifacts            | Map                 | N         | null      | Artifact collection and retention configuration.         |
 | artifacts.paths      | List[String]        | Y         |           | Paths to files or directories collected as artifacts.    |
 | artifacts.expire_in  | String              | N         | 7d        | Duration after which collected artifacts are deleted.    |
+
+Only direct parent artifacts are accessible to a job. Glob pattern for 
+artifact is not supported for now.
 
 ## JobScheduler and JobDispatcher
 

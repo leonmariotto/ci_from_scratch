@@ -68,8 +68,8 @@ See `orchestrator.md` Data Exchanges section.
 
 ## Backend Interface
 
-A runner can manage multiple backend interface : DockerInterface, 
-NativeInterface, RemoteInterface. The interface is implemented like this :
+A runner can manage multiple backend interface : DockerBackend, 
+NativeBackend, RemoteBackend. The interface is implemented like this :
 
 ```
 from abc import ABC, abstractmethod
@@ -137,6 +137,19 @@ sequenceDiagram
     R->>O: Upload outputs and report result
     R->>B: cleanup()
 ```
+
+### DockerBackend
+
+- Should mount `/workspace` from a host tmpdir.
+- Can work with `root` unless specified in the image.
+- the `job.sh` will be responsible to clone the repository and cd into it 
+before executing commands.
+- Isolated network.
+- `job.sh` can be left in the mounted workspace.
+- Dependency artifact can be transmitted through workspace, or fetched by 
+job.sh?
+- Output files can be left in a known location of workspace by `job.sh`.
+- Default CPU, memory and disk limits should be set.
 
 ## Runner
 

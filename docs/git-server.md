@@ -35,6 +35,15 @@ The hook currently sends triggers directly. If the orchestrator is unavailable,
 the push remains in Git but the trigger can be lost. A future retry queue
 would persist pending events on this volume until the orchestrator acknowledges them.
 
+## Authorization
+
+TODO specify checkout ownership, SSH credential and host-key verification.
+
+## .ci.yml fetch
+
+The .ci.yml fetch is done by orchestrator just after the git hook execution. 
+Orchestrator must fetch it **using Git-based retrieval over SSH**.
+
 ## HTTP server
 
 The git-server instance provide HTTP server endpoint to manipulate repository. 
