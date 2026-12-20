@@ -135,14 +135,21 @@ flowchart TD
     Claim -->|204 No compatible job| Wait[Wait until the next poll]
     Wait --> Claim
     Claim -->|200 Job assigned| Select[Select a compatible execution backend]
-    Select --> Start["backend.start(specification, image)"]
+    Select --> Needs{Dependency artifacts required?}
+    Needs -->|Yes| Download["GET /jobs/{id}/artifacts for each producer"]
+    Download -->|Download failed| Fail
+    Download -->|Archives staged| Start
+    Needs -->|No| Start["backend.start(specification, image)"]
     Start -->|Provisioning failed| Fail[Record infrastructure failure]
     Start -->|Started| Monitor["Forward backend.stream_logs() to the orchestrator"]
     Start -->|job.json| Parse
 
     subgraph Executor[Job Executor]
         Parse[Parse job.json] --> Checkout[Clone repository and check out the specified commit]
-        Checkout --> Run[Execute job commands]
+        Checkout -->|Archives staged| Extract[Extract archives into workspace]
+        Checkout -->|No archives required| Run[Execute job commands]
+        Extract -->|Success| Run
+        Extract -->|Extraction failed| Exit
         Run --> Exit[Exit with status and leave outputs for collection]
         Parse -->|Invalid specification| Exit
         Checkout -->|Checkout failed| Exit
