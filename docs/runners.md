@@ -156,6 +156,8 @@ Each of the runner's four execution slots follows this loop independently.
 The runner handles all communication with the orchestrator. The backend starts
 the Job Executor and exposes its logs, exit status and outputs to the runner.
 
+Failure to download dependency artifacts must generate a infrastructure error.
+
 ```mermaid
 flowchart TD
     Free([Slot available]) --> Claim[POST /jobs/claim with runner tags]

@@ -58,6 +58,10 @@ flowchart TD
 
 ### Repository creation and first push
 
+Note that if no .ci.yml is present, the orchestrator don't start any pipeline. 
+It return only HTTP OK 200. If the .ci.yml exist but is malformed, a pipeline 
+failure is registered, and so a pipeline ID exist and is returned.
+
 ```mermaid
 sequenceDiagram
     participant C as API client

@@ -27,7 +27,7 @@ dependency condition immediately.
 ## Scheduling and execution
 
 - **SWE-006** The software shall make a job available for assignment when it
-  becomes ready, when all its dependency are `Success`, and never before.
+  becomes ready and never before.
 - **SWE-007** If a prerequisite fails, times out or is skipped, the software
   shall skip its direct and indirect dependents while allowing independent
   branches to proceed.

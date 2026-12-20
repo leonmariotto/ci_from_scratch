@@ -114,6 +114,10 @@ Runners forward numbered log chunks during execution. Stage them in
 assemble the final log in sequence order and publish it by renaming a
 temporary file. Delete staged chunks only after the final file is available.
 
+Logs chunk are concatened regardless of missing chunk if any. If job timeout 
+the recorded log must be saved. Log expiry are set to a default of 7d, this 
+setting is fixed for now.
+
 SQLite and the filesystem cannot commit an artifact upload in one transaction.
 Use this publication sequence so dependent jobs only see complete archives.
 
@@ -135,6 +139,9 @@ sequenceDiagram
         O-->>R: Acknowledge upload
     end
 ```
+
+If a cancellation occure between renaming and metadata commit in SQLite the 
+metadata write must happen anyway and ignore the cancelation temporarily.
 
 Accept a successful result only when all required outputs are available.
 Apply a retention period to every stored log and archive.
