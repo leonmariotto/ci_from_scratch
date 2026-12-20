@@ -175,6 +175,9 @@ A missing `.ci.yml` just don't generate a pipeline, but it gives no error.
 
 Triggers list is strict, only listed events source can trigger the job.
 
+The .ci.yml fetch is done just after the pipeline trigger. Orchestrator must 
+fetch it using Git-based retrieval over HTTP.
+
 ```
 # Sample
 

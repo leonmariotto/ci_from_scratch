@@ -59,11 +59,6 @@ is therefore perfectly valid.
 
 This is used for ephemeral container, orchestrator and runner.
 
-## .ci.yml fetch
-
-The .ci.yml fetch is done by orchestrator just after the git hook execution. 
-Orchestrator must fetch it **using Git-based retrieval over SSH**.
-
 ## HTTP server
 
 The git-server instance provide HTTP server endpoint to manipulate repository. 
