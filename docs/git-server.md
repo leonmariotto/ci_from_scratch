@@ -13,7 +13,14 @@ services:
       ci:
         aliases:
           - git.ci.internal
+    volumes:
+        git-data:/data
 ```
+
+## Storage
+
+Repository are stored in the mounted git-data volume. Some persistent state 
+may be added later, to ensure consistent pipeline trigger.
 
 ## HTTP server
 

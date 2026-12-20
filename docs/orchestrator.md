@@ -17,6 +17,18 @@ network to resolv `orchestrator.ci.internal`:
           - orchestrator.ci.internal
 ```
 
+## Persistent state and failure recovery
+
+At boot, orchestrator should load it's persistent state. If the DB is empty, 
+it should create it. If failed to create it, it should record the error and 
+exit in error.
+
+The persistent state should keep everything needed to orchestrator to 
+reconstruct pipeline execution state.
+
+A failure should always exit the main process in error, so upper layer  
+restart the service.
+
 ## Pipeline description
 
 When a pipeline is requested, a repository is always associated with it. The 
@@ -129,7 +141,7 @@ sequenceDiagram
 ## Pipeline execution state
 
 Decisions:
-- A job that failed cancel all the dependant subsequent jobs. Independent 
+- A job that failed skip all the dependant subsequent jobs. Independent 
 branch can continue execution.
 - When all jobs are skipped the pipeline is failed.
 - An invalid configuration led to a failed pipeline.
@@ -282,7 +294,3 @@ classDiagram
     JobStatus "1" --> "0..*" LogChunk : logs
     JobStatus "1" --> "0..1" ArtifactArchive : download
 ```
-
-## Failure recovery
-
-When orchestrator crash the system become unusable.

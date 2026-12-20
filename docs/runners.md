@@ -1,8 +1,16 @@
 # Runners
 
-## Architecture decision
+## Initial state and failure recovery
 
-### Docker outside of Docker
+Runner should load persistent state in the DB, it contains docker containers 
+volumes and metadata. Then, runner must cleanup containers and resources left.
+
+If DB don't exist runner must create it, a dedicated volume per instance is 
+needed to store this persistent runner states.
+
+Job container (docker backend) do not have automatic restart.
+
+## Docker outside of Docker
 
 Use a DooD architecture for runner (Docker outside of Docker), this allow 
 a reproducible environment without having nested virtualization. We only need 
@@ -137,7 +145,3 @@ flowchart TD
 Monitoring runs alongside the executor. The runner always releases backend
 resources, even if reporting fails.
 
-### Failure recovery
-
-When a runner crash, it can be detected by orchestrator. Which then may be able 
-to restart the runner instance.
