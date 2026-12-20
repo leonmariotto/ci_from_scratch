@@ -77,8 +77,8 @@ from abc import ABC, abstractmethod
 class ExecutionBackend(ABC):
 
     @abstractmethod
-    def start(self, specification, image):
-        """Provision and start the executor."""
+    def start(self, specification: JobSpecification) -> None:
+        """Prepare the job and start its execution."""
 
     @abstractmethod
     def stream_logs(self):
@@ -103,18 +103,45 @@ class ExecutionBackend(ABC):
 Each backend implements these operations to their underlying infrastructure.
 Resources allocation (docker image, ...) failure should propagate.
 
-### Job specification parsing
+### Job preparation and execution
 
-The backend is responsible of parsing the job specification and generating a 
-POSIX shell `job.sh`, that is then sent to execution to the backend. 
+The runner agent selects an execution backend and passes it the
+backend-independent `JobSpecification`, which already includes the image.
+The backend is a component of the runner. Its `start()` method parses the
+specification, generates a POSIX shell script (`job.sh`), provisions the
+execution environment, transfers the script and starts it there.
+
+Script generation is internal to each backend so it can accommodate its own
+workspace layout, environment setup and initialization requirements. The
+execution environment runs `job.sh` without having to parse the specification.
+
+```mermaid
+sequenceDiagram
+    participant O as Orchestrator
+    box Runner
+        participant R as Runner Agent
+        participant B as Execution Backend
+    end
+    participant E as Execution Environment
+
+    R->>O: POST /jobs/claim
+    O-->>R: JobSpecification
+    R->>R: Select backend
+    R->>B: start(specification)
+    B->>B: Parse specification and generate job.sh
+    B->>E: Provision execution environment
+    B->>E: Transfer job.sh
+    B->>E: Execute job.sh
+    E-->>B: Logs, exit status and outputs
+    B-->>R: Logs, exit status and outputs
+    R->>O: Upload outputs and report result
+    R->>B: cleanup()
+```
 
 ## Runner
 
 Runner is registered by the orchestrator. It can provide multiple Job Executor.
 A runner have tags, allowing orchestrator to identify it's capabilities.
-
-The runner read only some part of the job specification, and forward it to a 
-job executor through a BackendInterface.
 
 When a runner have available executors, it send periodically a 
 `POST /jobs/claim` to the orchestrator. It can use :
@@ -139,19 +166,18 @@ flowchart TD
     Needs -->|Yes| Download["GET /jobs/{id}/artifacts for each producer"]
     Download -->|Download failed| Fail
     Download -->|Archives staged| Start
-    Needs -->|No| Start["backend.start(specification, image)"]
-    Start -->|Provisioning failed| Fail[Record infrastructure failure]
+    Needs -->|No| Start["backend.start(specification)"]
+    Start -->|Invalid specification or startup failed| Fail[Record infrastructure failure]
     Start -->|Started| Monitor["Forward backend.stream_logs() to the orchestrator"]
-    Start -->|job.json| Parse
+    Start -->|Transfer and launch job.sh| Script
 
     subgraph Executor[Job Executor]
-        Parse[Parse job.json] --> Checkout[Clone repository and check out the specified commit]
+        Script[Execute job.sh] --> Checkout[Clone repository and check out the specified commit]
         Checkout -->|Archives staged| Extract[Extract archives into workspace]
         Checkout -->|No archives required| Run[Execute job commands]
         Extract -->|Success| Run
         Extract -->|Extraction failed| Exit
         Run --> Exit[Exit with status and leave outputs for collection]
-        Parse -->|Invalid specification| Exit
         Checkout -->|Checkout failed| Exit
     end
 

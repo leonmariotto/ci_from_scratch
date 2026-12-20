@@ -40,11 +40,13 @@ proceed to next job if any.
 and return
 ```json
 {
+    "name": "build",
     "job_id": 42,
+    "pipeline_id": 42,
     "deadline": 42424242424242,
     "repository" : {
         "url": "ssh://git@server/project.git",
-        "commit": "abc123.."
+        "commit": "465751c09b08c8c8802f61d6abe714ded4654c40"
     },
     "image": "alpine:latest",
     "commands": [

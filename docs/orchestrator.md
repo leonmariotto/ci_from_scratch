@@ -176,7 +176,6 @@ jobs:
     triggers: [push, nightly]
     timeout: 600
     tags: [docker]
-    needs: [build]
 
     env:
       - DEBUG=1
@@ -416,8 +415,6 @@ classDiagram
         +Map env
     }
     class RepositoryRevision {
-        +int id
-        +string name
         +string url
         +string commit
     }
