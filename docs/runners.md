@@ -157,6 +157,10 @@ The runner handles all communication with the orchestrator. The backend starts
 the Job Executor and exposes its logs, exit status and outputs to the runner.
 
 Failure to download dependency artifacts must generate a infrastructure error.
+In this case, JobResult `exit_code` must be set to `0xDEAD` and error string 
+should contain a meaningfull message.
+
+Orchestrator deadline take precedence over runner report.
 
 ```mermaid
 flowchart TD
