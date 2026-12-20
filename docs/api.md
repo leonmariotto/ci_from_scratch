@@ -33,7 +33,7 @@ proceed to next job if any.
 `POST /jobs/claim` can accept:
 ```json
 {
-    "runner_id": 1
+    "runner_id": 1,
     "tags": ["linux", "docker"]
 }
 ```
@@ -51,8 +51,21 @@ and return
         "pytest"
     ],
     "env": {},
-    "artifacts": [],
+    "artifacts": null,
     "dependencies": []
+}
+```
+
+The claim response contains `"artifacts": null` when the job declares no
+outputs. Otherwise, `artifacts` is a single object with one or more paths
+and a shared retention period. For example, this job produces one archive.
+
+```json
+{
+    "artifacts": {
+        "paths": ["build/bin.elf", "build/bin.map"],
+        "expire_in": "7d"
+    }
 }
 ```
 

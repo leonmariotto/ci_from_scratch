@@ -81,7 +81,7 @@ erDiagram
     }
     ARTIFACT {
         integer id PK
-        integer job_id FK
+        integer job_id FK, UK
         text storage_path
         integer size_bytes
         datetime expires_at
@@ -97,11 +97,16 @@ erDiagram
     JOB ||--o{ JOB_DEPENDENCY : requires
     JOB ||--o{ JOB_DEPENDENCY : "is prerequisite for"
     RUNNER o|--o{ JOB : executes
-    JOB ||--o{ ARTIFACT : produces
+    JOB ||--o| ARTIFACT : produces
     JOB ||--o{ LOG_CHUNK : emits
 ```
 
 ### Logs and artifacts
+
+A job may omit `artifacts` or declare one `ArtifactSpec`. Its `paths` list
+must contain at least one path. The runner packages all selected files into
+one archive with a single retention period (`expire_in`). The unique
+`ARTIFACT.job_id` constraint allows at most one archive per job.
 
 Runners forward numbered log chunks during execution. Stage them in
 `LOG_CHUNK`, deduplicating by job ID and sequence number. After execution,
@@ -182,6 +187,7 @@ jobs:
     artifacts:
       paths:
         - build/bin.elf
+        - build/bin.map
       expire_in: 7d
 
   tests:
@@ -338,7 +344,7 @@ classDiagram
     PipelineExecution "1" *-- "0..*" JobExecution : jobs
     PipelineExecution "1" *-- "0..1" DependencyGraph : dependencies
     JobExecution "1" *-- "0..1" JobAssignment : assignment
-    JobExecution "1" *-- "0..*" ArtifactMetadata : artifacts
+    JobExecution "1" *-- "0..1" ArtifactMetadata : artifact
     JobExecution --> JobDefinition : configuration
     JobAssignment --> RunnerSummary : assigned runner
 ```
@@ -424,7 +430,7 @@ classDiagram
     PipelineStatus "1" *-- "1" RepositoryRevision : repository
     JobStatus "1" *-- "1" RepositoryRevision : repository
     JobSpecification "1" *-- "1" RepositoryRevision : repository
-    JobSpecification "1" *-- "0..*" ArtifactSpec : artifacts
+    JobSpecification "1" *-- "0..1" ArtifactSpec : artifacts
     JobSpecification "1" *-- "0..*" Dependency : dependencies
 
     class ExecutionReport {
