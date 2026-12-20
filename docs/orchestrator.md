@@ -291,9 +291,15 @@ stateDiagram-v2
 
 ## Internal runtime data structures
 
-SQLite remains the source of truth. After a restart, the orchestrator rebuilds
-scheduling state from persisted records. The two maps in
-`DependencyGraph` index the same edges by job ID in opposite directions.
+Theses data can be reconstructed by persistent SQLite after reboot.
+
+| Structure             | Description |
+|-----------------------|--------------------------------------------------|
+| `PipelineExecution`   | Tracks the execution and lifecycle of a pipeline. |
+| `JobExecution`        | Tracks the execution and result of a job. |
+| `JobAssignment`       | Associates a job with a runner and defines its execution deadline. |
+| `DependencyGraph`     | Maintains job dependencies in both directions to facilitate scheduling. |
+| `ArtifactMetadata`    | Tracks the location, size and expiration of a stored artifact. |
 
 ```mermaid
 classDiagram
@@ -343,6 +349,27 @@ classDiagram
 
 Authoritative data structure specification.
 
+| Structure | Description |
+|---|---|
+| `PipelineTrigger` | Identifies the repository revision for which a pipeline must be created. |
+| `PipelineConfig` | Defines the jobs constituting a pipeline. |
+| `JobDefinition` | Defines a job's execution environment, commands, dependencies and scheduling constraints. |
+| `ArtifactSpec` | Defines which files must be collected and their retention period. |
+| `RepositoryRevision` | Identifies a repository and a specific commit. |
+| `ClaimRequest` | Requests an available job matching the runner's tags. |
+| `JobSpecification` | Contains all the information required to execute a scheduled job. |
+| `Dependency` | Identifies a prerequisite job. |
+| `ExecutionReport` | Reports the raw execution result produced by the job executor. |
+| `JobResult` | Reports the final job outcome determined by the runner. |
+| `LogChunk` | Contains an ordered portion of the job's execution logs. |
+| `ArtifactArchive` | Contains the archived files produced by a job. |
+| `CancelPipeline` | Requests pipeline cancellation. |
+| `PipelineStatus` | Exposes the current state of a pipeline. |
+| `JobStatus` | Exposes the current state of a job. |
+| `RunnerSummary` | Provides basic runner identification. |
+| `RunnerStatus` | Exposes runner capabilities, last activity and current jobs. |
+| `ActiveJob` | Identifies a job currently assigned to a runner. |
+
 ```mermaid
 classDiagram
     direction TB
@@ -370,14 +397,14 @@ classDiagram
     JobDefinition "1" *-- "0..1" ArtifactSpec : artifacts
 
     class ClaimRequest {
-        +string runner_id
+        +int runner_id
         +string[] tags
     }
     class JobSpecification {
         +int job_id
         +int pipeline_id
         +string name
-        +int deadline
+        +datetime deadline
         +string image
         +string[] commands
         +Map env
@@ -440,7 +467,7 @@ classDiagram
         +int exit_code
     }
     class RunnerSummary {
-        +string runner_id
+        +int runner_id
         +string name
     }
     class ActiveJob {
@@ -450,7 +477,7 @@ classDiagram
         +string repository_name
     }
     class RunnerStatus {
-        +string runner_id
+        +int runner_id
         +string name
         +string[] tags
         +datetime last_seen_at
