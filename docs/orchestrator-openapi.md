@@ -1,0 +1,278 @@
+# CI Orchestrator API · 0.1.0
+
+Generated from [orchestrator-openapi.yml](orchestrator-openapi.yml). Edit the YAML to make changes.
+
+Trusted repositories. Timestamps are Unix seconds.
+
+## Endpoints
+
+### `POST /pipelines`
+
+Trigger a pipeline at the supplied commit
+
+**Request body (required)** `application/json` · [PipelineTrigger](#pipelinetrigger)
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | No .ci.yml at this commit. No pipeline created. | — |
+| 201 | Pipeline created. | `application/json` · [PipelineStatus](#pipelinestatus) |
+
+### `GET /pipelines`
+
+List pipelines
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Pipelines | `application/json` · array of [PipelineStatus](#pipelinestatus) |
+
+### `GET /pipelines/{id}`
+
+Get pipeline status
+
+**Path parameter** `id` · `integer`
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Current pipeline status | `application/json` · [PipelineStatus](#pipelinestatus) |
+
+### `GET /pipelines/{id}/jobs`
+
+List jobs in a pipeline
+
+**Path parameter** `id` · `integer`
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Pipeline jobs | `application/json` · array of [JobStatus](#jobstatus) |
+
+### `POST /pipelines/{id}/cancel`
+
+Cancel all nonterminal jobs in a queued or running pipeline
+
+**Path parameter** `id` · `integer`
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Current pipeline status | `application/json` · [PipelineStatus](#pipelinestatus) |
+| 409 | Pipeline cannot be cancelled in its current state | — |
+
+### `GET /jobs/{id}`
+
+Get job status
+
+**Path parameter** `id` · `integer`
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Current job status | `application/json` · [JobStatus](#jobstatus) |
+
+### `POST /jobs/claim`
+
+Atomically assign the earliest queued job matching the runner's tags
+
+**Request body (required)** `application/json` · [ClaimRequest](#claimrequest)
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Job assigned | `application/json` · [JobSpecification](#jobspecification) |
+| 204 | No compatible job available | — |
+| 422 | Invalid claim request | — |
+
+### `POST /jobs/{id}/result`
+
+Report a result before the job deadline
+
+Only the assigned runner may finalize a running job. TODO how are identifying runners ?Success requires all required outputs.
+
+**Path parameter** `id` · `integer`
+
+**Request body (required)** `application/json` · [JobResult](#jobresult)
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Current job status | `application/json` · [JobStatus](#jobstatus) |
+| 409 | Job already terminal, expired or missing required outputs for success | — |
+
+### `POST /jobs/{id}/logs`
+
+Upload a log chunk, deduplicated by job ID and sequence number
+
+**Path parameter** `id` · `integer`
+
+**Request body (required)** `application/json` · [LogChunk](#logchunk)
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 204 | Chunk acknowledged | — |
+
+### `GET /jobs/{id}/logs`
+
+Download the assembled execution log
+
+**Path parameter** `id` · `integer`
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Log in sequence order | `text/plain` · `string` |
+| 404 | Log unavailable or expired | — |
+
+### `POST /jobs/{id}/artifacts`
+
+Upload the job's single tar.gz artifacts archive
+
+**Path parameter** `id` · `integer`
+
+**Request body (required)** `application/gzip` · `binary`
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 204 | Archive published | — |
+
+### `GET /jobs/{id}/artifacts`
+
+Download the job's artifacts archive
+
+**Path parameter** `id` · `integer`
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Compressed tar archive | `application/gzip` · `binary` |
+| 404 | Archive unavailable or expired | — |
+
+### `GET /runners`
+
+List registered runners
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Registered runners | `application/json` · array of [RunnerStatus](#runnerstatus) |
+
+### `GET /runners/{id}`
+
+Get runner information
+
+**Path parameter** `id` · `integer`
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Runner status | `application/json` · [RunnerStatus](#runnerstatus) |
+
+## Schemas
+
+### RepositoryRevision
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `url` | `string` | Yes |  |
+| `commit` | `string` | Yes | Git commit SHA |
+
+### PipelineTrigger
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `repository` | [RepositoryRevision](#repositoryrevision) | Yes |  |
+| `ref` | `string` | Yes |  |
+| `trigger_kind` | `string` | Yes | Examples: `push` |
+
+### PipelineStatus
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `pipeline_id` | `integer` | Yes |  |
+| `repository` | [RepositoryRevision](#repositoryrevision) | Yes |  |
+| `ref` | `string` | Yes |  |
+| `status` | `string` | Yes | Allowed: `Created`, `Validating`, `Queued`, `Running`, `Cancelling`, `Failed`, `Cancelled`, `Success` |
+| `validation_error` | `string` or `null` | No |  |
+| `jobs` | array of [JobStatus](#jobstatus) | Yes |  |
+
+### JobStatus
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `job_id` | `integer` | Yes |  |
+| `pipeline_id` | `integer` | Yes |  |
+| `repository` | [RepositoryRevision](#repositoryrevision) | Yes |  |
+| `ref` | `string` | Yes |  |
+| `name` | `string` | Yes |  |
+| `status` | `string` | Yes | Allowed: `Pending`, `Queued`, `Running`, `Success`, `Failed`, `TimedOut`, `Skipped`, `Cancelled` |
+| `exit_code` | `integer` or `null` | No |  |
+| `runner` | [RunnerSummary](#runnersummary) | No |  |
+
+### ClaimRequest
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `runner_id` | `integer` | Yes |  |
+| `tags` | array of `string` | Yes |  |
+
+### JobSpecification
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `job_id` | `integer` | Yes |  |
+| `pipeline_id` | `integer` | Yes |  |
+| `name` | `string` | Yes |  |
+| `deadline` | `int64` | Yes |  |
+| `repository` | [RepositoryRevision](#repositoryrevision) | Yes |  |
+| `image` | `string` | Yes |  |
+| `commands` | array of `string` | Yes |  |
+| `env` | map of `string` | Yes |  |
+| `artifacts` | [ArtifactSpec](#artifactspec) or `null` | Yes |  |
+| `dependencies` | array of [Dependency](#dependency) | Yes |  |
+
+### ArtifactSpec
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `paths` | array of `string` | Yes | Minimum items: `1` |
+| `expire_in` | `string` | No | Default: `7d` |
+
+### Dependency
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `job_id` | `integer` | Yes |  |
+| `artifacts_required` | `boolean` | Yes |  |
+
+### JobResult
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `job_id` | `integer` | Yes | Must match the path ID |
+| `outcome` | `string` | Yes | Allowed: `Success`, `Failed`, `TimedOut` |
+| `exit_code` | `integer` or `null` | No |  |
+| `error` | `string` or `null` | No |  |
+
+### LogChunk
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `job_id` | `integer` | Yes | Must match the path ID |
+| `sequence_number` | `integer` | Yes |  |
+| `content` | `string` | Yes |  |
+
+### RunnerSummary
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `runner_id` | `integer` | Yes |  |
+| `name` | `string` | Yes |  |
+
+### RunnerStatus
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `runner_id` | `integer` | Yes |  |
+| `name` | `string` | Yes |  |
+| `tags` | array of `string` | Yes |  |
+| `last_seen_at` | `integer` or `null` | No |  |
+| `current_jobs` | array of [ActiveJob](#activejob) | Yes |  |
+
+### ActiveJob
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `job_id` | `integer` | Yes |  |
+| `pipeline_id` | `integer` | Yes |  |
+| `name` | `string` | Yes |  |
+| `repository_name` | `string` | Yes |  |

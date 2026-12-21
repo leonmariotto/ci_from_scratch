@@ -1,0 +1,141 @@
+# /// script
+# dependencies = ["pyyaml>=6,<7"]
+# ///
+"""Render the orchestrator's OpenAPI operations and schemas as Markdown."""
+
+import argparse
+import subprocess
+from pathlib import Path
+
+import yaml
+
+SOURCE = Path(__file__).with_name("orchestrator-openapi.yml")
+
+
+def type_label(schema):
+    if "$ref" in schema:
+        name = schema["$ref"].split("/")[-1]
+        return f"[{name}](#{name.lower()})"
+    if "oneOf" in schema:
+        return " or ".join(map(type_label, schema["oneOf"]))
+    kind = schema["type"]
+    if kind == "array":
+        return f"array of {type_label(schema['items'])}"
+    if kind == "object" and "additionalProperties" in schema:
+        return f"map of {type_label(schema['additionalProperties'])}"
+    if isinstance(kind, list):
+        return " or ".join(f"`{t}`" for t in kind)
+    return f"`{schema.get('format', kind)}`"
+
+
+def details(schema):
+    parts = [schema.get("description", "")]
+    for key, label in [
+        ("enum", "Allowed"),
+        ("examples", "Examples"),
+        ("default", "Default"),
+        ("minItems", "Minimum items"),
+    ]:
+        if key in schema:
+            values = schema[key] if isinstance(schema[key], list) else [schema[key]]
+            parts.append(label + ": " + ", ".join(f"`{v}`" for v in values))
+    return " ".join(filter(None, parts))
+
+
+def table(headers, rows):
+    for row in [headers, ["---"] * len(headers), *rows]:
+        cells = [str(cell).replace("|", r"\|").replace("\n", " ") for cell in row]
+        yield "| " + " | ".join(cells) + " |"
+    yield ""
+
+
+def content(message):
+    return (
+        ", ".join(
+            f"`{mime}` · {type_label(body['schema'])}"
+            for mime, body in message.get("content", {}).items()
+        )
+        or "—"
+    )
+
+
+def render(spec):
+    def resolve(obj):
+        if "$ref" not in obj:
+            return obj
+        target = spec
+        for key in obj["$ref"].split("/")[1:]:
+            target = target[key]
+        return target
+
+    info = spec["info"]
+    yield f"# {info['title']} API · {info['version']}"
+    yield ""
+    yield f"Generated from [{SOURCE.name}]({SOURCE.name}). Edit the YAML to make changes."
+    yield ""
+    yield info["description"]
+    yield ""
+    yield "## Endpoints"
+    yield ""
+    for path, item in spec["paths"].items():
+        for method, op in item.items():
+            if method not in {
+                "get",
+                "post",
+                "put",
+                "patch",
+                "delete",
+                "head",
+                "options",
+                "trace",
+            }:
+                continue
+            yield f"### `{method.upper()} {path}`"
+            yield ""
+            yield op["summary"]
+            yield ""
+            if "description" in op:
+                yield op["description"]
+                yield ""
+            for param in item.get("parameters", []) + op.get("parameters", []):
+                p = resolve(param)
+                yield f"**{p['in'].title()} parameter** `{p['name']}` · {type_label(p['schema'])}"
+                yield ""
+            if "requestBody" in op:
+                body = resolve(op["requestBody"])
+                required = " (required)" if body.get("required") else ""
+                yield f"**Request body{required}** {content(body)}"
+                yield ""
+            rows = []
+            for code, response in op["responses"].items():
+                response = resolve(response)
+                rows.append([code, response["description"], content(response)])
+            yield from table(["Status", "Description", "Response body"], rows)
+
+    yield "## Schemas"
+    yield ""
+    for name, schema in spec["components"]["schemas"].items():
+        yield f"### {name}"
+        yield ""
+        rows = []
+        for part in schema.get("allOf", [schema]):
+            part = resolve(part)
+            for field, prop in part["properties"].items():
+                required = "Yes" if field in part.get("required", []) else "No"
+                rows.append([f"`{field}`", type_label(prop), required, details(prop)])
+        yield from table(["Field", "Type", "Required", "Details"], rows)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--staged", action="store_true", help="Read the YAML from the Git index"
+    )
+    if parser.parse_args().staged:
+        source = subprocess.check_output(
+            ["git", "show", f":docs/{SOURCE.name}"], cwd=SOURCE.parent
+        )
+    else:
+        source = SOURCE.read_bytes()
+    markdown = "\n".join(render(yaml.safe_load(source)))
+    SOURCE.with_suffix(".md").write_text(markdown, encoding="utf-8")

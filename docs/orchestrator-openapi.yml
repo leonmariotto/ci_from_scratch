@@ -1,0 +1,324 @@
+openapi: 3.1.0
+info:
+  title: CI Orchestrator
+  version: 0.1.0
+  description: Trusted repositories. Timestamps are Unix seconds.
+
+paths:
+  /pipelines:
+    post:
+      summary: Trigger a pipeline at the supplied commit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PipelineTrigger' }
+      responses:
+        '200':
+          description: No .ci.yml at this commit. No pipeline created.
+        '201':
+          description: Pipeline created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PipelineStatus' }
+    get:
+      summary: List pipelines
+      responses:
+        '200':
+          description: Pipelines
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PipelineStatus' }
+
+  /pipelines/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      summary: Get pipeline status
+      responses:
+        '200': { $ref: '#/components/responses/Pipeline' }
+
+  /pipelines/{id}/jobs:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      summary: List jobs in a pipeline
+      responses:
+        '200':
+          description: Pipeline jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/JobStatus' }
+
+  /pipelines/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      summary: Cancel all nonterminal jobs in a queued or running pipeline
+      responses:
+        '200': { $ref: '#/components/responses/Pipeline' }
+        '409': { description: Pipeline cannot be cancelled in its current state }
+
+  /jobs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      summary: Get job status
+      responses:
+        '200': { $ref: '#/components/responses/Job' }
+
+  /jobs/claim:
+    post:
+      summary: Atomically assign the earliest queued job matching the runner's tags
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClaimRequest' }
+      responses:
+        '200':
+          description: Job assigned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobSpecification' }
+        '204': { description: No compatible job available }
+        '422': { description: Invalid claim request }
+
+  /jobs/{id}/result:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      summary: Report a result before the job deadline
+      description: Only the assigned runner may finalize a running job. TODO how are identifying runners ?Success requires all required outputs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobResult' }
+      responses:
+        '200': { $ref: '#/components/responses/Job' }
+        '409': { description: "Job already terminal, expired or missing required outputs for success" }
+
+  /jobs/{id}/logs:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      summary: Upload a log chunk, deduplicated by job ID and sequence number
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LogChunk' }
+      responses:
+        '204': { description: Chunk acknowledged }
+    get:
+      summary: Download the assembled execution log
+      responses:
+        '200':
+          description: Log in sequence order
+          content:
+            text/plain:
+              schema: { type: string }
+        '404': { description: Log unavailable or expired }
+
+  /jobs/{id}/artifacts:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      summary: Upload the job's single tar.gz artifacts archive
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema: { type: string, format: binary }
+      responses:
+        '204': { description: Archive published }
+    get:
+      summary: Download the job's artifacts archive
+      responses:
+        '200':
+          description: Compressed tar archive
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '404': { description: Archive unavailable or expired }
+
+  /runners:
+    get:
+      summary: List registered runners
+      responses:
+        '200':
+          description: Registered runners
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RunnerStatus' }
+
+  /runners/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      summary: Get runner information
+      responses:
+        '200':
+          description: Runner status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunnerStatus' }
+
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+
+  responses:
+    Pipeline:
+      description: Current pipeline status
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/PipelineStatus' }
+    Job:
+      description: Current job status
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/JobStatus' }
+
+  schemas:
+    RepositoryRevision:
+      type: object
+      required: [url, commit]
+      properties:
+        url: { type: string }
+        commit: { type: string, description: Git commit SHA }
+
+    PipelineTrigger:
+      type: object
+      required: [repository, ref, trigger_kind]
+      properties:
+        repository: { $ref: '#/components/schemas/RepositoryRevision' }
+        ref: { type: string }
+        trigger_kind: { type: string, examples: [push] }
+
+    PipelineStatus:
+      type: object
+      required: [pipeline_id, repository, ref, status, jobs]
+      properties:
+        pipeline_id: { type: integer }
+        repository: { $ref: '#/components/schemas/RepositoryRevision' }
+        ref: { type: string }
+        status:
+          type: string
+          enum: [Created, Validating, Queued, Running, Cancelling, Failed, Cancelled, Success]
+        validation_error: { type: [string, 'null'] }
+        jobs:
+          type: array
+          items: { $ref: '#/components/schemas/JobStatus' }
+
+    JobStatus:
+      type: object
+      required: [job_id, pipeline_id, repository, ref, name, status]
+      properties:
+        job_id: { type: integer }
+        pipeline_id: { type: integer }
+        repository: { $ref: '#/components/schemas/RepositoryRevision' }
+        ref: { type: string }
+        name: { type: string }
+        status:
+          type: string
+          enum: [Pending, Queued, Running, Success, Failed, TimedOut, Skipped, Cancelled]
+        exit_code: { type: [integer, 'null'] }
+        runner: { $ref: '#/components/schemas/RunnerSummary' }
+
+    ClaimRequest:
+      type: object
+      required: [runner_id, tags]
+      properties:
+        runner_id: { type: integer }
+        tags: { type: array, items: { type: string } }
+
+    JobSpecification:
+      type: object
+      required: [job_id, pipeline_id, name, deadline, repository, image, commands, env, artifacts, dependencies]
+      properties:
+        job_id: { type: integer }
+        pipeline_id: { type: integer }
+        name: { type: string }
+        deadline: { type: integer, format: int64 }
+        repository: { $ref: '#/components/schemas/RepositoryRevision' }
+        image: { type: string }
+        commands: { type: array, items: { type: string } }
+        env: { type: object, additionalProperties: { type: string } }
+        artifacts:
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactSpec'
+            - type: 'null'
+        dependencies:
+          type: array
+          items: { $ref: '#/components/schemas/Dependency' }
+
+    ArtifactSpec:
+      type: object
+      required: [paths]
+      properties:
+        paths: { type: array, minItems: 1, items: { type: string } }
+        expire_in: { type: string, default: 7d }
+
+    Dependency:
+      type: object
+      required: [job_id, artifacts_required]
+      properties:
+        job_id: { type: integer }
+        artifacts_required: { type: boolean }
+
+    JobResult:
+      type: object
+      required: [job_id, outcome]
+      properties:
+        job_id: { type: integer, description: Must match the path ID }
+        outcome: { type: string, enum: [Success, Failed, TimedOut] }
+        exit_code: { type: [integer, 'null'] }
+        error: { type: [string, 'null'] }
+
+    LogChunk:
+      type: object
+      required: [job_id, sequence_number, content]
+      properties:
+        job_id: { type: integer, description: Must match the path ID }
+        sequence_number: { type: integer }
+        content: { type: string }
+
+    RunnerSummary:
+      type: object
+      required: [runner_id, name]
+      properties:
+        runner_id: { type: integer }
+        name: { type: string }
+
+    RunnerStatus:
+      allOf:
+        - $ref: '#/components/schemas/RunnerSummary'
+        - type: object
+          required: [tags, current_jobs]
+          properties:
+            tags: { type: array, items: { type: string } }
+            last_seen_at: { type: [integer, 'null'], format: int64 }
+            current_jobs:
+              type: array
+              items: { $ref: '#/components/schemas/ActiveJob' }
+
+    ActiveJob:
+      type: object
+      required: [job_id, pipeline_id, name, repository_name]
+      properties:
+        job_id: { type: integer }
+        pipeline_id: { type: integer }
+        name: { type: string }
+        repository_name: { type: string }
