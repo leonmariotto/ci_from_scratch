@@ -327,10 +327,12 @@ stateDiagram-v2
 
 ## Internal runtime data structures
 
-Theses data can be reconstructed by persistent SQLite after reboot.
+The orchestrator reconstructs these structures from SQLite after a restart.
 
 | Structure             | Description |
 |-----------------------|--------------------------------------------------|
+| `PipelineConfig` | Maps job names to definitions parsed from the triggering commit's `.ci.yml`. |
+| `JobDefinition` | Defines a job's execution environment, commands, dependencies and scheduling constraints. |
 | `PipelineExecution`   | Tracks the execution and lifecycle of a pipeline. |
 | `JobExecution`        | Tracks the execution and result of a job. |
 | `JobAssignment`       | Associates a job with a runner and defines its execution deadline. |
@@ -339,6 +341,18 @@ Theses data can be reconstructed by persistent SQLite after reboot.
 
 ```mermaid
 classDiagram
+    class PipelineConfig {
+        +Map jobs
+    }
+    class JobDefinition {
+        +string image
+        +string[] triggers
+        +string[] needs
+        +string[] tags
+        +int timeout
+        +string[] env
+        +string[] commands
+    }
     class PipelineExecution {
         +int pipeline_id
         +PipelineState state
@@ -371,6 +385,10 @@ classDiagram
         +datetime expires_at
     }
 
+    PipelineExecution "1" *-- "0..1" PipelineConfig : validated configuration
+    PipelineConfig "1" *-- "1..*" JobDefinition : jobs by name
+    JobDefinition "1" *-- "0..1" ArtifactSpec : artifacts
+    JobDefinition ..> JobSpecification : resolved for assignment
     PipelineExecution "1" *-- "0..*" JobExecution : jobs
     PipelineExecution "1" *-- "0..1" DependencyGraph : dependencies
     JobExecution "1" *-- "0..1" JobAssignment : assignment
@@ -379,5 +397,6 @@ classDiagram
     JobAssignment --> RunnerSummary : assigned runner
 ```
 
-[Data Exchanges](api.md#data-exchanges) defines `JobDefinition` and
-`RunnerSummary`.
+The API reference defines [ArtifactSpec](orchestrator-openapi.md#artifactspec),
+[JobSpecification](orchestrator-openapi.md#jobspecification) and
+[RunnerSummary](orchestrator-openapi.md#runnersummary).

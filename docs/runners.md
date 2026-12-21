@@ -64,7 +64,7 @@ services:
 
 ## Job specification
 
-See `orchestrator.md` Data Exchanges section.
+See [JobSpecification](orchestrator-openapi.md#jobspecification) in the API reference.
 
 ## Backend Interface
 
@@ -102,6 +102,25 @@ class ExecutionBackend(ABC):
 ```
 Each backend implements these operations to their underlying infrastructure.
 Resources allocation (docker image, ...) failure should propagate.
+
+### ExecutionReport
+
+The backend returns an `ExecutionReport` alongside any artifacts from
+`collect_outputs()`. It records the executor's exit code and error message.
+
+```mermaid
+classDiagram
+    class ExecutionReport {
+        +int exit_code
+        +string error
+    }
+    JobSpecification ..> ExecutionReport : backend executes job
+    ExecutionReport ..> JobResult : runner evaluates
+```
+
+The runner combines the report with timeout and upload outcomes to produce
+the [JobResult](orchestrator-openapi.md#jobresult) sent to the orchestrator.
+A zero exit code alone does not guarantee success.
 
 ### Job preparation and execution
 
