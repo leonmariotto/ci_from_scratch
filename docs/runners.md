@@ -67,6 +67,54 @@ services:
 
 See [JobSpecification](orchestrator-openapi.md#jobspecification) in the API reference.
 
+## Job artifacts
+
+For each claimed job, the runner uses `JobSpecification.job_id` to create a
+fresh directory under `/data/jobs/`. The `JobDirectory` dataclass exposes its
+root and three subdirectories. The runner creates all three even when the
+job has no dependencies or declared outputs.
+
+```text
+/data/jobs/<job_id>/
+├── artifacts/    Extracted inputs from direct dependencies
+├── workspace/    Repository checkout and working files
+└── outputs/      Files selected for publication by the current job
+```
+
+For each entry in `specification.dependencies` with `artifacts_required` set
+to `true`, the runner downloads and validates the archive, then extracts it
+under `artifacts/<producer_job_id>/` before starting execution. For example,
+if job 57 depends on job 42, which exported `build/app`, the runner creates
+`/data/jobs/57/artifacts/42/build/app`. The backend makes these inputs
+available in the execution environment and collects the files listed in
+`specification.artifacts.paths` into `outputs/` when artifacts are declared.
+
+The runner creates one backend instance per job and passes its `JobDirectory`
+to the constructor so concurrent jobs keep their files and execution state 
+separate.
+
+```python
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class JobDirectory:
+    root: Path
+
+    @property
+    def artifacts(self) -> Path:
+        return self.root / "artifacts"
+
+    @property
+    def workspace(self) -> Path:
+        return self.root / "workspace"
+
+    @property
+    def outputs(self) -> Path:
+        return self.root / "outputs"
+```
+
 ## Backend Interface
 
 A runner can manage multiple backend interface : DockerBackend, 
@@ -77,8 +125,11 @@ from abc import ABC, abstractmethod
 
 class ExecutionBackend(ABC):
 
+    def __init__(self, job_dir: JobDirectory) -> None:
+        self.job_dir = job_dir
+
     @abstractmethod
-    def start(self, specification: JobSpecification, artifacts: list[Path]) -> None:
+    def start(self, specification: JobSpecification) -> None:
         """Prepare the job and start its execution."""
 
     @abstractmethod
@@ -146,7 +197,8 @@ sequenceDiagram
 
     R->>O: POST /jobs/claim
     O-->>R: JobSpecification
-    R->>R: Select backend
+    R->>R: Create job directories and prepare dependency artifacts
+    R->>B: Construct backend with JobDirectory
     R->>B: start(specification)
     B->>B: Parse specification and generate job.sh
     B->>E: Provision execution environment
@@ -166,8 +218,7 @@ sequenceDiagram
 before executing commands.
 - Isolated network.
 - `job.sh` can be left in the mounted workspace.
-- Dependency artifact can be transmitted through workspace, or fetched by 
-job.sh?
+- Make the extracted inputs from `job_dir.artifacts` available to the container.
 - Output files can be left in a known location of workspace by `job.sh`.
 - Default CPU, memory and disk limits should be set.
 
@@ -177,7 +228,8 @@ Before starting its execution slots, the runner sends its stable integer
 `RUNNER_ID`, name and capability tags to [POST /runners/register](orchestrator-openapi.md#post-runnersregister).
 For example, send `{"runner_id": 1, "name": "docker-1", "tags": ["docker"]}`.
 All slots use the same `runner_id` in claims, log chunks and results.
-Send it as the `X-Runner-ID` header for artifact uploads and dependency downloads.
+Send it as the `X-Runner-ID` header for artifact uploads and dependency 
+downloads.
 
 When a runner have available executors, it send periodically a 
 `POST /jobs/claim` to the orchestrator. It can use :
@@ -192,9 +244,9 @@ Each of the runner's four execution slots follows this loop independently.
 The runner handles all communication with the orchestrator. The backend starts
 the Job Executor and exposes its logs, exit status and outputs to the runner.
 
-Failure to download dependency artifacts must generate a infrastructure error.
-In this case, JobResult `exit_code` must be set to `0xDEAD` and error string 
-should contain a meaningfull message.
+Failure to download, validate or extract dependency artifacts is an 
+infrastructure error. In this case, JobResult `exit_code` must be set to 
+`0xDEAD` and error string should contain a meaningfull message.
 
 Orchestrator deadline take precedence over runner report.
 
@@ -203,11 +255,13 @@ flowchart TD
     Free([Slot available]) --> Claim[POST /jobs/claim with runner ID and tags]
     Claim -->|204 No compatible job| Wait[Wait until the next poll]
     Wait --> Claim
-    Claim -->|200 Job assigned| Select[Select a compatible execution backend]
+    Claim -->|200 Job assigned| Select[Create job directories and a backend for this job]
     Select --> Needs{Dependency artifacts required?}
     Needs -->|Yes| Download["GET /jobs/{id}/artifacts for each producer"]
     Download -->|Download failed| Fail
-    Download -->|Archives staged| Start
+    Download --> Extract[Validate and extract dependency archives]
+    Extract -->|Failure| Fail
+    Extract -->|Inputs ready| Start
     Needs -->|No| Start["backend.start(specification)"]
     Start -->|Invalid specification or startup failed| Fail[Record infrastructure failure]
     Start -->|Started| Monitor["Forward backend.stream_logs() to the orchestrator"]
@@ -215,10 +269,7 @@ flowchart TD
 
     subgraph Executor[Job Executor]
         Script[Execute job.sh] --> Checkout[Clone repository and check out the specified commit]
-        Checkout -->|Archives staged| Extract[Extract archives into workspace]
-        Checkout -->|No archives required| Run[Execute job commands]
-        Extract -->|Success| Run
-        Extract -->|Extraction failed| Exit
+        Checkout -->|Success| Run[Execute job commands]
         Run --> Exit[Exit with status and leave outputs for collection]
         Checkout -->|Checkout failed| Exit
     end
