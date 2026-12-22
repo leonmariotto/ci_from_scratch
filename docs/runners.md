@@ -52,6 +52,7 @@ services:
     restart: unless-stopped
     environment:
       ORCHESTRATOR_URL: http://orchestrator.ci.internal:8000
+      RUNNER_ID: "1"
       RUNNER_EXECUTOR: docker
       RUNNER_NETWORK: ci
       DOCKER_HOST: unix:///var/run/docker.sock
@@ -77,7 +78,7 @@ from abc import ABC, abstractmethod
 class ExecutionBackend(ABC):
 
     @abstractmethod
-    def start(self, specification: JobSpecification) -> None:
+    def start(self, specification: JobSpecification, artifacts: list[Path]) -> None:
         """Prepare the job and start its execution."""
 
     @abstractmethod
@@ -172,8 +173,11 @@ job.sh?
 
 ## Runner
 
-Runner is registered by the orchestrator. It can provide multiple Job Executor.
-A runner have tags, allowing orchestrator to identify it's capabilities.
+Before starting its execution slots, the runner sends its stable integer
+`RUNNER_ID`, name and capability tags to [POST /runners/register](orchestrator-openapi.md#post-runnersregister).
+For example, send `{"runner_id": 1, "name": "docker-1", "tags": ["docker"]}`.
+All slots use the same `runner_id` in claims, log chunks and results.
+Send it as the `X-Runner-ID` header for artifact uploads and dependency downloads.
 
 When a runner have available executors, it send periodically a 
 `POST /jobs/claim` to the orchestrator. It can use :
@@ -196,7 +200,7 @@ Orchestrator deadline take precedence over runner report.
 
 ```mermaid
 flowchart TD
-    Free([Slot available]) --> Claim[POST /jobs/claim with runner tags]
+    Free([Slot available]) --> Claim[POST /jobs/claim with runner ID and tags]
     Claim -->|204 No compatible job| Wait[Wait until the next poll]
     Wait --> Claim
     Claim -->|200 Job assigned| Select[Select a compatible execution backend]
@@ -229,7 +233,7 @@ flowchart TD
     Collect -->|Collection failed| Fail
     Collect -->|Report and available artifacts| Upload[Finish uploading logs and artifacts]
     Upload -->|Required upload failed| Fail
-    Upload -->|Complete| Report[Report outcome to orchestrator using job ID]
+    Upload -->|Complete| Report[Report outcome to orchestrator using job and runner IDs]
     Fail --> Report
     Report -->|Accepted or rejected as late| Cleanup["backend.cleanup()"]
     Cleanup --> Free

@@ -235,6 +235,13 @@ A separate component JobScheduler is responsible of selecting jobs that are
 ready to run from the DAG. The component then send the job to the dispatcher.
 Use FIFO scheme internally, no priority.
 
+Register each runner under its supplied integer ID before accepting claims.
+On restart, registration with the same ID and name refreshes tags without
+changing existing assignments. Reject a different name for an existing ID.
+Check the registered ID against the job assignment on every log upload,
+artifact upload and result. The ID identifies the runner in this trusted
+environment and does not authenticate it.
+
 The dispatcher selects a queued job matching the runner's tags. It atomically 
 records the runner ID, claim time and deadline and moves the job to `Running`.
 
@@ -276,7 +283,9 @@ sequenceDiagram
     participant R as Runner
     participant O as Orchestrator
 
-    R->>O: POST /jobs/claim
+    R->>O: POST /runners/register with runner ID, name and tags
+    O-->>R: Runner status
+    R->>O: POST /jobs/claim with runner ID and tags
     O-->>R: Job specification
     R->>R: Init backend, forward job specification
     R->>O: POST /jobs/{id}/logs

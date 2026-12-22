@@ -76,13 +76,14 @@ Atomically assign the earliest queued job matching the runner's tags
 | --- | --- | --- |
 | 200 | Job assigned | `application/json` · [JobSpecification](#jobspecification) |
 | 204 | No compatible job available | — |
+| 403 | Runner ID is not registered | — |
 | 422 | Invalid claim request | — |
 
 ### `POST /jobs/{id}/result`
 
 Report a result before the job deadline
 
-Only the assigned runner may finalize a running job. TODO how are identifying runners ?Success requires all required outputs.
+Only the assigned runner may finalize a running job. Success requires all required outputs.
 
 **Path parameter** `id` · `integer`
 
@@ -90,6 +91,7 @@ Only the assigned runner may finalize a running job. TODO how are identifying ru
 
 | Status | Description | Response body |
 | --- | --- | --- |
+| 403 | Runner ID is unregistered or does not match the job assignment | — |
 | 200 | Current job status | `application/json` · [JobStatus](#jobstatus) |
 | 409 | Job already terminal, expired or missing required outputs for success | — |
 
@@ -103,6 +105,7 @@ Upload a log chunk, deduplicated by job ID and sequence number
 
 | Status | Description | Response body |
 | --- | --- | --- |
+| 403 | Runner ID is unregistered or does not match the job assignment | — |
 | 204 | Chunk acknowledged | — |
 
 ### `GET /jobs/{id}/logs`
@@ -120,24 +123,48 @@ Download the assembled execution log
 
 Upload the job's single tar.gz artifacts archive
 
+The assigned runner must supply its registered ID in X-Runner-ID.
+
 **Path parameter** `id` · `integer`
+
+**Header parameter** `X-Runner-ID` · `integer`
 
 **Request body (required)** `application/gzip` · `binary`
 
 | Status | Description | Response body |
 | --- | --- | --- |
+| 403 | Runner ID is unregistered or does not match the job assignment | — |
 | 204 | Archive published | — |
 
 ### `GET /jobs/{id}/artifacts`
 
 Download the job's artifacts archive
 
+Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header.
+
 **Path parameter** `id` · `integer`
+
+**Header parameter** `X-Runner-ID` · `integer`
 
 | Status | Description | Response body |
 | --- | --- | --- |
 | 200 | Compressed tar archive | `application/gzip` · `binary` |
 | 404 | Archive unavailable or expired | — |
+
+### `POST /runners/register`
+
+Register a runner with its chosen integer ID
+
+Register before claiming jobs. Repeating registration with the same ID and name refreshes tags and preserves job assignments.
+
+**Request body (required)** `application/json` · [RunnerRegistration](#runnerregistration)
+
+| Status | Description | Response body |
+| --- | --- | --- |
+| 200 | Current runner status | `application/json` · [RunnerStatus](#runnerstatus) |
+| 201 | Current runner status | `application/json` · [RunnerStatus](#runnerstatus) |
+| 409 | Runner ID already registered under another name | — |
+| 422 | Invalid registration | — |
 
 ### `GET /runners`
 
@@ -155,7 +182,7 @@ Get runner information
 
 | Status | Description | Response body |
 | --- | --- | --- |
-| 200 | Runner status | `application/json` · [RunnerStatus](#runnerstatus) |
+| 200 | Current runner status | `application/json` · [RunnerStatus](#runnerstatus) |
 
 ## Schemas
 
@@ -238,6 +265,7 @@ Get runner information
 
 | Field | Type | Required | Details |
 | --- | --- | --- | --- |
+| `runner_id` | `integer` | Yes | Registered ID of the assigned runner |
 | `job_id` | `integer` | Yes | Must match the path ID |
 | `outcome` | `string` | Yes | Allowed: `Success`, `Failed`, `TimedOut` |
 | `exit_code` | `integer` or `null` | No |  |
@@ -247,6 +275,7 @@ Get runner information
 
 | Field | Type | Required | Details |
 | --- | --- | --- | --- |
+| `runner_id` | `integer` | Yes | Registered ID of the assigned runner |
 | `job_id` | `integer` | Yes | Must match the path ID |
 | `sequence_number` | `integer` | Yes |  |
 | `content` | `string` | Yes |  |
@@ -257,6 +286,14 @@ Get runner information
 | --- | --- | --- | --- |
 | `runner_id` | `integer` | Yes |  |
 | `name` | `string` | Yes |  |
+
+### RunnerRegistration
+
+| Field | Type | Required | Details |
+| --- | --- | --- | --- |
+| `runner_id` | `integer` | Yes |  |
+| `name` | `string` | Yes |  |
+| `tags` | array of `string` | Yes |  |
 
 ### RunnerStatus
 
