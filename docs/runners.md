@@ -4,18 +4,32 @@
 
 Each runner instance mounts its own persistent volume at `/data`. The Compose
 example below shows one instance. Give additional instances distinct volumes
-and stable runner IDs.
+and stable runner IDs. The runner and its Docker job containers use the same 
+absolute paths for shared files.
 
-The local SQLite database at `/data/runner.db` tracks each job ID, container ID
-and workspace volume name for cleanup. Docker owns the containers and workspace
-contents. The [orchestrator](orchestrator.md#storage) owns job status and deadlines.
+```text
+/data/
+├── runner.db
+└── jobs/
+    └── <job_id>/
+        ├── artifacts/    Extracted dependency inputs
+        ├── workspace/    Repository checkout and working files
+        └── outputs/      Files selected for publication
+```
+
+Only the runner sees the entire volume. Each job container receives its own
+`workspace/` and `artifacts/` mounts. The runner keeps `outputs/` private for
+collection and upload.
+
+The local SQLite database at `/data/runner.db` tracks job and container IDs
+for cleanup. The runner derives each job directory from its ID. The
+[orchestrator](orchestrator.md#storage) owns job status and deadlines.
 
 ```mermaid
 erDiagram
     JOB_RESOURCES {
         integer job_id PK
         text container_id UK "Nullable until container creation"
-        text workspace_volume_name UK "Nullable until volume creation"
     }
 ```
 
@@ -25,10 +39,11 @@ Open or initialize the local database before claiming jobs. Label containers
 and volumes with the runner and job IDs so cleanup can find resources even
 if the runner crashed before recording their IDs.
 
-On startup, compare the records with Docker resources owned by this runner.
-Stop and remove leftover job containers, remove their workspace volumes,
-then clear the corresponding records. Repeating cleanup after another crash
-must be safe. 
+On startup, reconcile database records, labeled containers and directories
+under `/data/jobs/`. Stop and remove this runner's leftover job containers
+before deleting their directories. Remove any remaining orphaned job
+directories and clear the corresponding records. Keep the runner volume
+and database across restarts. Cleanup must be safe to repeat.
 
 The runner does not replay interrupted jobs. The orchestrator expires any
 claims still running at their original deadlines. 
@@ -44,6 +59,11 @@ to expose the host's Docker daemon's UNIX socket to the runner container :
 `/var/run/docker.sock`, the docker network parameter should be passed via 
 environment.
 
+Set `RUNNER_VOLUME` to the Docker volume name used by Compose so the backend
+can request [volume subdirectory mounts](https://docs.docker.com/engine/storage/volumes/#mount-a-volume-subdirectory).
+The daemon resolves bind mounts on the host, where the runner's `/data`
+path may refer to a different directory.
+
 In `compose.yml`:
 ```
 services:
@@ -53,6 +73,7 @@ services:
     environment:
       ORCHESTRATOR_URL: http://orchestrator.ci.internal:8000
       RUNNER_ID: "1"
+      RUNNER_VOLUME: ci-runner-1-data
       RUNNER_EXECUTOR: docker
       RUNNER_NETWORK: ci
       DOCKER_HOST: unix:///var/run/docker.sock
@@ -61,6 +82,10 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - ci
+
+volumes:
+  runner-data:
+    name: ci-runner-1-data
 ```
 
 ## Job specification
@@ -212,15 +237,26 @@ sequenceDiagram
 
 ### DockerBackend
 
-- Should mount `/workspace` from a host tmpdir.
-- Can work with `root` unless specified in the image.
-- the `job.sh` will be responsible to clone the repository and cd into it 
-before executing commands.
-- Isolated network.
-- `job.sh` can be left in the mounted workspace.
-- Make the extracted inputs from `job_dir.artifacts` available to the container.
-- Output files can be left in a known location of workspace by `job.sh`.
-- Default CPU, memory and disk limits should be set.
+For job 57, request these two mounts from the volume named by `RUNNER_VOLUME`.
+Docker requires the source subdirectories to exist before container creation.
+
+| Volume subpath | Path in both containers | Job access |
+| --- | --- | --- |
+| `jobs/57/workspace` | `/data/jobs/57/workspace` | Read-write |
+| `jobs/57/artifacts` | `/data/jobs/57/artifacts` | Read-only |
+
+Use Docker's `volume-subpath` and `volume-nocopy` options for both mounts.
+Keep the Docker socket and the full runner volume private to the runner.
+
+Set the job's working directory to `job_dir.workspace` and expose
+`job_dir.artifacts` as `CI_ARTIFACTS_DIR`. Run the generated `job.sh` from
+outside the checkout so it can clone into the empty working directory,
+check out the specified commit and execute the commands there. After the
+job stops, `collect_outputs()` copies declared paths from `job_dir.workspace`
+to `job_dir.outputs`, preserving their relative paths.
+
+Use the image's configured user, an isolated network and default CPU, memory
+and disk limits.
 
 ## Runner
 
@@ -287,9 +323,12 @@ flowchart TD
     Upload -->|Complete| Report[Report outcome to orchestrator using job and runner IDs]
     Fail --> Report
     Report -->|Accepted or rejected as late| Cleanup["backend.cleanup()"]
-    Cleanup --> Free
+    Cleanup --> Remove[Remove this job directory and cleanup record]
+    Remove --> Free
 ```
 
-Monitoring runs alongside the executor. The runner always releases backend
-resources, even if reporting fails.
+Monitoring runs alongside the executor. After reporting, the backend removes
+the job container before the runner deletes its job directory and database
+record. Run cleanup even if reporting fails. If container removal fails,
+retain the directory and record for the next cleanup attempt.
 
