@@ -53,7 +53,7 @@ token-based authentication.
 
 The command :
 ```
-git clone http://git.ci.internal/project.git
+git clone http://git.ci.internal/git/project.git
 ```
 is therefore perfectly valid.
 
@@ -61,18 +61,9 @@ This is used for ephemeral container, orchestrator and runner.
 
 ## HTTP server
 
-The git-server instance provide HTTP server endpoint to manipulate repository. 
-Endpoint to create and delete repository exists.
-
-| Endpoint                      | Responsibility                |
-|-------------------------------|-------------------------------|
-| `POST /repositories`          | Create a bare repository      |
-| `GET /repositories`           | List repositories             |
-| `GET /repositories/{id}`      | Retrieve repository metadata  |
-| `DELETE /repositories/{id}`   | Delete a repository           |
-| `GET /git/git-upload-pack`    | Delete a repository           |
-| `GET /git/{repository}/info/refs` | Reference and service discovery |
-| `POST /git/{repository}/git-upload-pack` | Clone and fetch |
+See the [Git Server API reference](git-server-openapi.md) for repository
+management and Git HTTP endpoints. Edit the [OpenAPI specification](git-server-openapi.yml)
+to update the reference.
 
 The `/git/` endpoint forward command to git-http-backend which is a CGI 
 executable, not another HTTP server.

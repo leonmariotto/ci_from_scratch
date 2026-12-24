@@ -1,7 +1,7 @@
 # /// script
 # dependencies = ["pyyaml>=6,<7"]
 # ///
-"""Render the orchestrator's OpenAPI operations and schemas as Markdown."""
+"""Render OpenAPI operations and schemas as Markdown."""
 
 import argparse
 import subprocess
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-SOURCE = Path(__file__).with_name("orchestrator-openapi.yml")
+DOCS = Path(__file__).parent
 
 
 def type_label(schema):
@@ -59,7 +59,7 @@ def content(message):
     )
 
 
-def render(spec):
+def render(spec, source_name):
     def resolve(obj):
         if "$ref" not in obj:
             return obj
@@ -71,7 +71,7 @@ def render(spec):
     info = spec["info"]
     yield f"# {info['title']} API · {info['version']}"
     yield ""
-    yield f"Generated from [{SOURCE.name}]({SOURCE.name}). Edit the YAML to make changes."
+    yield f"Generated from [{source_name}]({source_name}). Edit the YAML to make changes."
     yield ""
     yield info["description"]
     yield ""
@@ -131,11 +131,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--staged", action="store_true", help="Read the YAML from the Git index"
     )
-    if parser.parse_args().staged:
-        source = subprocess.check_output(
-            ["git", "show", f":docs/{SOURCE.name}"], cwd=SOURCE.parent
-        )
-    else:
-        source = SOURCE.read_bytes()
-    markdown = "\n".join(render(yaml.safe_load(source)))
-    SOURCE.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    staged = parser.parse_args().staged
+    for name in ("orchestrator-openapi.yml", "git-server-openapi.yml"):
+        path = DOCS / name
+        if staged:
+            source = subprocess.check_output(["git", "show", f":docs/{name}"], cwd=DOCS)
+        else:
+            source = path.read_bytes()
+        markdown = "\n".join(render(yaml.safe_load(source), name))
+        path.with_suffix(".md").write_text(markdown, encoding="utf-8")

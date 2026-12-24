@@ -3,4 +3,4 @@ set -eu
 
 # Read the index so partially staged YAML changes stay out of the commit.
 uv run docs/build_openapi_md.py --staged
-git add -- docs/orchestrator-openapi.md
+git add -- docs/orchestrator-openapi.md docs/git-server-openapi.md

@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: Git Server
+  version: 0.1.0
+  description: Manage bare repositories and serve anonymous Git clones and fetches over HTTP.
+servers:
+  - url: http://git.ci.internal
+
+paths:
+  /repositories:
+    post:
+      summary: Create a bare repository and install its post-receive hook
+      description: >-
+        Reserve the repository name atomically before running `git init --bare`.
+        A duplicate request leaves the existing repository and hooks unchanged.
+        If initialization or hook installation fails, clean up only the files
+        created by this request. Return the underlying Git or filesystem error
+        with internal paths and sensitive details removed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRepository' }
+      responses:
+        '201':
+          description: Repository created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Repository' }
+        '409':
+          description: A repository with this name already exists.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RepositoryCreationError' }
+        '507':
+          description: Insufficient storage to create the repository or install its hook.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RepositoryCreationError' }
+        '500':
+          description: Repository creation or hook installation failed for another reason.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RepositoryCreationError' }
+    get:
+      summary: List repositories
+      responses:
+        '200':
+          description: All repositories.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Repository' }
+
+  /repositories/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Retrieve repository metadata
+      responses:
+        '200':
+          description: Repository metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Repository' }
+        '404':
+          description: Repository not found.
+    delete:
+      summary: Delete a repository
+      responses:
+        '204':
+          description: Repository deleted.
+        '404':
+          description: Repository not found.
+
+  /git/{repository}/info/refs:
+    get:
+      summary: Discover references and Git service capabilities
+      description: Git clients request `?service=git-upload-pack` before cloning or fetching.
+      parameters:
+        - $ref: '#/components/parameters/RepositoryPath'
+        - name: service
+          in: query
+          required: true
+          schema: { type: string, const: git-upload-pack }
+      responses:
+        '200':
+          description: Git service advertisement.
+          content:
+            application/x-git-upload-pack-advertisement:
+              schema: { type: string, format: binary }
+
+  /git/{repository}/git-upload-pack:
+    post:
+      summary: Clone or fetch a repository
+      parameters:
+        - $ref: '#/components/parameters/RepositoryPath'
+      requestBody:
+        required: true
+        content:
+          application/x-git-upload-pack-request:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Git upload-pack result.
+          content:
+            application/x-git-upload-pack-result:
+              schema: { type: string, format: binary }
+
+components:
+  parameters:
+    RepositoryPath:
+      name: repository
+      in: path
+      required: true
+      schema: { type: string, examples: [project.git] }
+  schemas:
+    CreateRepository:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Repository name without the .git suffix.
+          examples: [project]
+    Repository:
+      allOf:
+        - $ref: '#/components/schemas/CreateRepository'
+        - type: object
+          required: [id]
+          properties:
+            id: { type: integer, examples: [42] }
+    RepositoryCreationError:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: Human-readable reason for the failure.
+          examples: ["Repository already exists", "No space left on device"]
