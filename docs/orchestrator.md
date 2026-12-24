@@ -220,7 +220,7 @@ jobs:
 | jobs.<name>          | Map                 | Y         |           | Job definition, identified by a unique name.             |
 | image                | String              | Y         |           | Container image used to execute the job.                 |
 | triggers             | List[String]        | Y         |           | Trigger kinds for which the job is executed.             |
-| needs                | List[String]        | Y         |           | Jobs that must complete successfully before execution.   |
+| needs                | List[String]        | N         | []        | Jobs that must complete successfully before execution.   |
 | timeout              | Integer             | N         | 600s      | Maximum job execution duration, in seconds.              |
 | tags                 | List[String]        | N         | []        | Tags required on a runner to execute the job.            |
 | env                  | List[String]        | N         | []        | Environment variables defined as KEY=VALUE pairs.        |
