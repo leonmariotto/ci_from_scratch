@@ -16,6 +16,9 @@ Triggers list is strict, only listed events source can trigger the job.
 The .ci.yml fetch is done just after the pipeline trigger. Orchestrator must 
 fetch it using Git-based retrieval over HTTP.
 
+A `.ci.yml` must specify at least one job, otherwise the configuration is 
+rejected.
+
 ```
 # Sample
 
