@@ -99,6 +99,8 @@ branch update, identifying the repository ref and resulting commit SHA when
 the service is available.
 - **SWE-025** The Git server shall preserve repositories and their refs accross 
 service restart.
+- **SWE-039** The Git server shall reject creation of a repository whose
+  name already exists and preserve its contents and refs.
 
 ## Pipeline configuration
 
@@ -107,6 +109,9 @@ service restart.
 - **SWE-027** The software hall maintain independent job states, dependencies 
   and outputs for each pipeline execution, including concurrent executions of 
   the same repositoriy and commit.
+- **SWE-040** The software shall treat dependency entry naming an undefined
+  job and any dependency cycle, including a self-dependency, as invalid
+  under SWE-004.
 
 ## Runner management
 
@@ -120,6 +125,11 @@ job, regardless of its outcome or the acceptance of its result by the
 orchestrator.
 - **SWE-033** The software shall expose registered runners, their capability 
 tags and their current job assignment.
+- **SWE-041** When a runner registers again with the same ID and name,
+  the software shall replace its tags for future claims and preserve its
+  current assignments.
+- **SWE-042** The software shall reject registration under an existing runner
+  ID with a different name and leave the existing registration unchanged.
 
 ## Artifacts and logs
 
@@ -128,6 +138,14 @@ prerequisites available in the dependent job's execution environment before
 execution.
 - **SWE-036** The software shall make published execution logs downloadable 
 for seven days after publication and deny subsequent downloads.
+- **SWE-043** The software shall expose only direct prerequisites' artifacts
+  as job inputs, in separate read-only directories keyed by producer job ID
+  so that identical relative paths cannot overwrite one another.
+- **SWE-044** If a required input archive cannot be downloaded after retries,
+  validated or extracted, the runner shall report an error without starting the 
+  job's commands.
+- **SWE-045** The software shall reject log and artifact uploads from any
+  runner other than the one assigned to the job.
 
 ## Recovery
 
@@ -135,4 +153,8 @@ for seven days after publication and deny subsequent downloads.
 access to previously published, unexpired logs and artifacts.
 - **SWE-038** Following an interrupted artifact upload, the software shall not 
 expose incomplete archive as available artifacts.
+- **SWE-046** For an assigned runner retrying an artifact upload while the
+  job is running and before its deadline, the software shall acknowledge
+  identical bytes and reject different bytes. Neither retry shall change
+  the published archive or its original expiry time.
 
