@@ -272,7 +272,11 @@ components:
         status:
           type: string
           enum: [Pending, Queued, Running, Success, Failed, TimedOut, Skipped, Cancelled]
-        exit_code: { type: [integer, 'null'] }
+        failure_reason:
+          type: [string, 'null']
+          description: "[Failure reason](runners.md#failure-reasons) required for Failed and null otherwise."
+          enum: [EXECUTOR_FAILED, INTERNAL_ERROR, BACKEND_ERROR, DEPENDENCY_ERROR, ARTIFACT_ERROR, null]
+        exit_code: { type: [integer, 'null'], description: Executor exit code when available }
         runner: { $ref: '#/components/schemas/RunnerSummary' }
 
     ClaimRequest:
@@ -323,7 +327,11 @@ components:
         runner_id: { type: integer, description: Registered ID of the assigned runner }
         job_id: { type: integer, description: Must match the path ID }
         outcome: { type: string, enum: [Success, Failed, TimedOut] }
-        exit_code: { type: [integer, 'null'] }
+        failure_reason:
+          type: [string, 'null']
+          description: "[Failure reason](runners.md#failure-reasons) required for Failed and null otherwise."
+          enum: [EXECUTOR_FAILED, INTERNAL_ERROR, BACKEND_ERROR, DEPENDENCY_ERROR, ARTIFACT_ERROR, null]
+        exit_code: { type: [integer, 'null'], description: Executor exit code when available }
         error: { type: [string, 'null'] }
 
     LogChunk:

@@ -38,7 +38,7 @@ def details(schema):
     ]:
         if key in schema:
             values = schema[key] if isinstance(schema[key], list) else [schema[key]]
-            parts.append(label + ": " + ", ".join(f"`{v}`" for v in values))
+            parts.append(label + ": " + ", ".join("`null`" if v is None else f"`{v}`" for v in values))
     return " ".join(filter(None, parts))
 
 

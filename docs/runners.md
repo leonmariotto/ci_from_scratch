@@ -197,7 +197,23 @@ classDiagram
 
 The runner combines the report with timeout and upload outcomes to produce
 the [JobResult](orchestrator-openapi.md#jobresult) sent to the orchestrator.
-A zero exit code alone does not guarantee success.
+
+### Failure reasons
+
+Preserve the executor's actual `exit_code` whenever available, even if
+artifact handling fails. Use null if no exit code is available.
+Set `failure_reason` to one of these strings for `Failed` and null otherwise.
+
+| Failure reason | Meaning |
+|---|---|
+| `EXECUTOR_FAILED` | Executor exited with a non-zero code. |
+| `INTERNAL_ERROR` | Unexpected runner error. |
+| `BACKEND_ERROR` | Invalid job specification or backend startup or execution failure. |
+| `DEPENDENCY_ERROR` | Dependency download, validation or extraction failed. |
+| `ARTIFACT_ERROR` | Output collection or required archive upload failed. |
+
+If both execution and artifact handling fail, report `ARTIFACT_ERROR`
+and log both failures.
 
 ### Job preparation and execution
 
@@ -297,10 +313,9 @@ failed attempt, subject to the deadline above.
 | Submit result | 3 | Log the failure, clean up and release the slot. |
 
 For infrastructure failures, submit a single logical `Failed` result with
-`exit_code` set to `0xDEAD` (57005) and a descriptive `error`. This also
-applies to dependency validation and extraction failures. If result delivery
-is uncertain, preserve the submitted outcome across retries. A committed
-result stands. Otherwise the orchestrator expires the job at its deadline.
+the appropriate [failure reason](#failure-reasons) and a descriptive `error`.
+If result delivery is uncertain, preserve the submitted outcome across retries.
+A committed result stands. Otherwise the orchestrator expires the job at its deadline.
 
 ## Runner
 

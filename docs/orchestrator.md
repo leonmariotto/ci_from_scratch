@@ -68,6 +68,7 @@ erDiagram
         datetime deadline
         datetime finished_at
         boolean result_received
+        string failure_reason
         integer exit_code
         text error
     }
@@ -267,7 +268,7 @@ stateDiagram-v2
     Queued --> Running: Runner receives job ID and deadline
     Running --> Cancelled: Pipeline cancelled
     Running --> Success: Exit code 0 and required outputs available
-    Running --> Failed: Execution or required upload failed
+    Running --> Failed: Execution or infrastructure failure
     Running --> TimedOut: Runner reports timeout or deadline passes without a result
     Success --> [*]
     Failed --> [*]
@@ -310,14 +311,15 @@ Never roll back or requeue an assignment because delivery failed.
   Return 204 for the first publication or identical bytes. Discard duplicate
   temporary files without replacing the archive or refreshing expiry.
   Return 409 for different bytes or a terminal or expired job.
-- **Results.** Initialize `JOB.result_received` to false. On first acceptance,
-  atomically set it to true and persist the outcome as job status, exit code
-  and error. Treat omitted optional fields as null. For an already accepted
-  result, return 200 and the current job status if all fields match, even
-  after the deadline. Return 409 for a conflicting result. Neither case
-  repeats finalization or dependency evaluation. An orchestrator timeout or
-  cancellation leaves the flag false and rejects late results with 409,
-  including a matching `TimedOut` outcome.
+- **Results.** Validate the [failure reason](runners.md#failure-reasons) against the outcome.
+  Initialize `JOB.result_received` to false. On first acceptance,
+  atomically set it to true and persist the outcome as job status,
+  failure reason, exit code and error. Treat omitted optional fields as null.
+  For an already accepted result, return 200 and the current job status
+  if all fields match, even after the deadline. Return 409 for a conflicting 
+  result. Neither case repeats finalization or dependency evaluation. An 
+  orchestrator timeout or cancellation leaves the flag false and rejects late 
+  results with 409, including a matching `TimedOut` outcome.
 
 ## Job execution protocol
 
@@ -428,6 +430,7 @@ classDiagram
         +JobState state
         +datetime queued_at
         +datetime finished_at
+        +string failure_reason
         +int exit_code
         +string error
     }

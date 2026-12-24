@@ -228,7 +228,8 @@ Get runner information
 | `ref` | `string` | Yes |  |
 | `name` | `string` | Yes |  |
 | `status` | `string` | Yes | Allowed: `Pending`, `Queued`, `Running`, `Success`, `Failed`, `TimedOut`, `Skipped`, `Cancelled` |
-| `exit_code` | `integer` or `null` | No |  |
+| `failure_reason` | `string` or `null` | No | [Failure reason](runners.md#failure-reasons) required for Failed and null otherwise. Allowed: `EXECUTOR_FAILED`, `INTERNAL_ERROR`, `BACKEND_ERROR`, `DEPENDENCY_ERROR`, `ARTIFACT_ERROR`, `null` |
+| `exit_code` | `integer` or `null` | No | Executor exit code when available |
 | `runner` | [RunnerSummary](#runnersummary) | No |  |
 
 ### ClaimRequest
@@ -274,7 +275,8 @@ Get runner information
 | `runner_id` | `integer` | Yes | Registered ID of the assigned runner |
 | `job_id` | `integer` | Yes | Must match the path ID |
 | `outcome` | `string` | Yes | Allowed: `Success`, `Failed`, `TimedOut` |
-| `exit_code` | `integer` or `null` | No |  |
+| `failure_reason` | `string` or `null` | No | [Failure reason](runners.md#failure-reasons) required for Failed and null otherwise. Allowed: `EXECUTOR_FAILED`, `INTERNAL_ERROR`, `BACKEND_ERROR`, `DEPENDENCY_ERROR`, `ARTIFACT_ERROR`, `null` |
+| `exit_code` | `integer` or `null` | No | Executor exit code when available |
 | `error` | `string` or `null` | No |  |
 
 ### LogChunk
