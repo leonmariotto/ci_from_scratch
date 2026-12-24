@@ -258,38 +258,75 @@ to `job_dir.outputs`, preserving their relative paths.
 Use the image's configured user, an isolated network and default CPU, memory
 and disk limits.
 
+## HTTP retry policy
+
+The runner's HTTP client applies this policy to requests to the orchestrator.
+Each claim gets **one attempt per poll**. All other operations below get
+**three attempts total**, including the initial request. Set a 10-second
+inactivity timeout on every attempt. Disable any additional library retries.
+
+Retry connection failures, interrupted transfers, timeouts, HTTP 408, 429
+and all 5xx responses. Wait one second between attempts. Return immediately
+on success or any other error, including 403, 404 and 409. Validation and
+extraction failures are local errors and do not trigger HTTP retries.
+
+Keep the same headers, identifiers and payload across attempts. Preserve
+each log chunk's sequence number and content. Rewind the same compressed
+archive before each upload. Discard partial downloads and restart from byte
+zero. HTTP retries never rerun the executor.
+
+For job requests, the original deadline bounds both waits and transfers.
+Check it before each attempt and interrupt outstanding work at expiry.
+Monitor the deadline independently of log delivery. At expiry, cancel any
+running executor and proceed to cleanup. The orchestrator enforces the
+timeout. An earlier timeout reported by the backend can still be submitted
+before the deadline.
+
+### Communication failures
+
+Apply these outcomes immediately on a permanent error or after the last
+failed attempt, subject to the deadline above.
+
+| Operation | Attempts | Failure handling |
+|---|---:|---|
+| Register runner | 3 | Log the error and exit with nonzero status. |
+| Claim job | 1 | Log the failure and wait for the next scheduled poll. |
+| Download dependency | 3 | Report infrastructure failure. |
+| Upload log chunk | 3 | Warn, discard this chunk and continue with the next sequence number. |
+| Upload required archive | 3 | Report infrastructure failure. |
+| Submit result | 3 | Log the failure, clean up and release the slot. |
+
+For infrastructure failures, submit a single logical `Failed` result with
+`exit_code` set to `0xDEAD` (57005) and a descriptive `error`. This also
+applies to dependency validation and extraction failures. If result delivery
+is uncertain, preserve the submitted outcome across retries. A committed
+result stands. Otherwise the orchestrator expires the job at its deadline.
+
 ## Runner
 
 Before starting its execution slots, the runner sends its stable integer
 `RUNNER_ID`, name and capability tags to [POST /runners/register](orchestrator-openapi.md#post-runnersregister).
 For example, send `{"runner_id": 1, "name": "docker-1", "tags": ["docker"]}`.
 All slots use the same `runner_id` in claims, log chunks and results.
-Send it as the `X-Runner-ID` header for artifact uploads and dependency 
+Send it as the `X-Runner-ID` header for artifact uploads and dependency
 downloads.
 
-When a runner have available executors, it send periodically a 
-`POST /jobs/claim` to the orchestrator. It can use :
-- a fixed frequency.
-- a dynamic frequency.
-
-After job executor completion and output collection, runner must forward it to 
-orchestrator. See `orchestrator.md` for the protocol contract between 
-orchestrator and runners.
+Each free slot polls at a fixed interval. A 204 or failed claim ends that poll. 
+The next poll is an independent claim. If a response was lost after assignment, 
+the unseen job stays assigned and eventually times out under the 
+[orchestrator contract](orchestrator.md#http-retries-and-idempotency).
 
 Each of the runner's four execution slots follows this loop independently.
 The runner handles all communication with the orchestrator. The backend starts
 the Job Executor and exposes its logs, exit status and outputs to the runner.
 
-Failure to download, validate or extract dependency artifacts is an 
-infrastructure error. In this case, JobResult `exit_code` must be set to 
-`0xDEAD` and error string should contain a meaningfull message.
-
-Orchestrator deadline take precedence over runner report.
-
 ```mermaid
 flowchart TD
+    Register[Register runner] -->|Failure| Abort[Exit with nonzero status]
+    Register -->|Success| Free
     Free([Slot available]) --> Claim[POST /jobs/claim with runner ID and tags]
     Claim -->|204 No compatible job| Wait[Wait until the next poll]
+    Claim -->|Request failed| Wait
     Wait --> Claim
     Claim -->|200 Job assigned| Select[Create job directories and a backend for this job]
     Select --> Needs{Dependency artifacts required?}
@@ -310,24 +347,27 @@ flowchart TD
         Checkout -->|Checkout failed| Exit
     end
 
+    Monitor -->|Chunk delivery failed| Drop[Warn and discard chunk] --> Poll
     Monitor --> Poll{"backend.poll()"}
     Exit -.->|Exit status| Poll
     Poll -->|Still running| Deadline{Deadline reached?}
     Deadline -->|No| Monitor
-    Deadline -->|Yes| Stop["Call backend.cancel() and record timeout"]
-    Stop --> Collect
+    Deadline -->|Yes| Stop["Call backend.cancel()"]
+    Stop --> Cleanup
     Poll -->|Exited| Collect["backend.collect_outputs()"]
     Collect -->|Collection failed| Fail
-    Collect -->|Report and available artifacts| Upload[Finish uploading logs and artifacts]
+    Collect -->|Report and available artifacts| Upload[Finish log delivery and upload required archive]
     Upload -->|Required upload failed| Fail
     Upload -->|Complete| Report[Report outcome to orchestrator using job and runner IDs]
     Fail --> Report
-    Report -->|Accepted or rejected as late| Cleanup["backend.cleanup()"]
+    Report -->|Accepted, rejected or attempts exhausted| Cleanup["backend.cleanup()"]
     Cleanup --> Remove[Remove this job directory and cleanup record]
     Remove --> Free
 ```
 
-Monitoring runs alongside the executor. After reporting, the backend removes
+Failure branches include any allowed retries. The deadline applies to every
+job phase, including preparation and reporting. Monitoring runs alongside
+the executor. After reporting, the backend removes
 the job container before the runner deletes its job directory and database
 record. Run cleanup even if reporting fails. If container removal fails,
 retain the directory and record for the next cleanup attempt.

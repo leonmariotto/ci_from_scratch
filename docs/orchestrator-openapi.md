@@ -70,6 +70,8 @@ Get job status
 
 Atomically assign the earliest queued job matching the runner's tags
 
+Each poll is independent. Never retry a claim automatically. A committed assignment whose response is lost stays assigned until it times out at the original deadline.
+
 **Request body (required)** `application/json` · [ClaimRequest](#claimrequest)
 
 | Status | Description | Response body |
@@ -83,7 +85,7 @@ Atomically assign the earliest queued job matching the runner's tags
 
 Report a result before the job deadline
 
-Only the assigned runner may finalize a running job. Success requires all required outputs.
+Only the assigned runner may finalize a running job. Success requires all required outputs. Repeating an accepted result with identical fields returns 200 without finalizing again, even after the deadline.
 
 **Path parameter** `id` · `integer`
 
@@ -93,11 +95,13 @@ Only the assigned runner may finalize a running job. Success requires all requir
 | --- | --- | --- |
 | 403 | Runner ID is unregistered or does not match the job assignment | — |
 | 200 | Current job status | `application/json` · [JobStatus](#jobstatus) |
-| 409 | Job already terminal, expired or missing required outputs for success | — |
+| 409 | Conflicting result, cancellation, orchestrator timeout, expired unreported job or missing required outputs for success | — |
 
 ### `POST /jobs/{id}/logs`
 
 Upload a log chunk, deduplicated by job ID and sequence number
+
+Retry with the same sequence number and content. Identical chunks are acknowledged once per request while the job is running before its deadline.
 
 **Path parameter** `id` · `integer`
 
@@ -106,7 +110,8 @@ Upload a log chunk, deduplicated by job ID and sequence number
 | Status | Description | Response body |
 | --- | --- | --- |
 | 403 | Runner ID is unregistered or does not match the job assignment | — |
-| 204 | Chunk acknowledged | — |
+| 204 | New or identical chunk acknowledged | — |
+| 409 | Conflicting chunk content or terminal or expired job | — |
 
 ### `GET /jobs/{id}/logs`
 
@@ -123,7 +128,7 @@ Download the assembled execution log
 
 Upload the job's single tar.gz artifacts archive
 
-The assigned runner must supply its registered ID in X-Runner-ID.
+The assigned runner must supply its registered ID in X-Runner-ID. Retry with the same compressed bytes. Matching SHA-256 digests preserve the original archive and expiry.
 
 **Path parameter** `id` · `integer`
 
@@ -134,13 +139,14 @@ The assigned runner must supply its registered ID in X-Runner-ID.
 | Status | Description | Response body |
 | --- | --- | --- |
 | 403 | Runner ID is unregistered or does not match the job assignment | — |
-| 204 | Archive published | — |
+| 204 | Archive published or identical archive already stored | — |
+| 409 | Different archive already published or terminal or expired job | — |
 
 ### `GET /jobs/{id}/artifacts`
 
 Download the job's artifacts archive
 
-Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header.
+Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header. Restart interrupted downloads from byte zero. A 404 ends the operation.
 
 **Path parameter** `id` · `integer`
 

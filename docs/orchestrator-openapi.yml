@@ -74,6 +74,7 @@ paths:
   /jobs/claim:
     post:
       summary: Atomically assign the earliest queued job matching the runner's tags
+      description: Each poll is independent. Never retry a claim automatically. A committed assignment whose response is lost stays assigned until it times out at the original deadline.
       requestBody:
         required: true
         content:
@@ -94,7 +95,7 @@ paths:
       - $ref: '#/components/parameters/Id'
     post:
       summary: Report a result before the job deadline
-      description: Only the assigned runner may finalize a running job. Success requires all required outputs.
+      description: Only the assigned runner may finalize a running job. Success requires all required outputs. Repeating an accepted result with identical fields returns 200 without finalizing again, even after the deadline.
       requestBody:
         required: true
         content:
@@ -103,13 +104,14 @@ paths:
       responses:
         '403': { $ref: '#/components/responses/WrongRunner' }
         '200': { $ref: '#/components/responses/Job' }
-        '409': { description: "Job already terminal, expired or missing required outputs for success" }
+        '409': { description: "Conflicting result, cancellation, orchestrator timeout, expired unreported job or missing required outputs for success" }
 
   /jobs/{id}/logs:
     parameters:
       - $ref: '#/components/parameters/Id'
     post:
       summary: Upload a log chunk, deduplicated by job ID and sequence number
+      description: Retry with the same sequence number and content. Identical chunks are acknowledged once per request while the job is running before its deadline.
       requestBody:
         required: true
         content:
@@ -117,7 +119,8 @@ paths:
             schema: { $ref: '#/components/schemas/LogChunk' }
       responses:
         '403': { $ref: '#/components/responses/WrongRunner' }
-        '204': { description: Chunk acknowledged }
+        '204': { description: New or identical chunk acknowledged }
+        '409': { description: Conflicting chunk content or terminal or expired job }
     get:
       summary: Download the assembled execution log
       responses:
@@ -133,7 +136,7 @@ paths:
       - $ref: '#/components/parameters/Id'
     post:
       summary: Upload the job's single tar.gz artifacts archive
-      description: The assigned runner must supply its registered ID in X-Runner-ID.
+      description: The assigned runner must supply its registered ID in X-Runner-ID. Retry with the same compressed bytes. Matching SHA-256 digests preserve the original archive and expiry.
       parameters:
         - name: X-Runner-ID
           in: header
@@ -146,10 +149,11 @@ paths:
             schema: { type: string, format: binary }
       responses:
         '403': { $ref: '#/components/responses/WrongRunner' }
-        '204': { description: Archive published }
+        '204': { description: Archive published or identical archive already stored }
+        '409': { description: Different archive already published or terminal or expired job }
     get:
       summary: Download the job's artifacts archive
-      description: Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header.
+      description: Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header. Restart interrupted downloads from byte zero. A 404 ends the operation.
       parameters:
         - name: X-Runner-ID
           in: header

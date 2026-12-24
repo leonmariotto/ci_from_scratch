@@ -67,6 +67,7 @@ erDiagram
         datetime claimed_at
         datetime deadline
         datetime finished_at
+        boolean result_received
         integer exit_code
         text error
     }
@@ -84,6 +85,7 @@ erDiagram
         integer id PK
         integer job_id FK, UK
         text storage_path
+        text sha256
         integer size_bytes
         datetime expires_at
     }
@@ -129,13 +131,13 @@ sequenceDiagram
     participant DB as SQLite
     R->>O: Upload artifact archive
     O->>F: Write temporary file beside destination
-    O->>O: Validate size and optional checksum
+    O->>O: Validate size and compute SHA-256
     alt Invalid archive
         O->>F: Remove temporary file
         O-->>R: Reject upload
     else Valid archive
         O->>F: Atomically rename to final path
-        O->>DB: Commit artifact metadata and expiry
+        O->>DB: Commit metadata including checksum and expiry
         O-->>R: Acknowledge upload
     end
 ```
@@ -274,6 +276,49 @@ stateDiagram-v2
     TimedOut --> [*]
 ```
 
+## HTTP retries and idempotency
+
+Follow the [runner retry policy](runners.md#http-retry-policy). A lost
+response can follow a committed write. Check registration and assignment
+before acknowledging duplicates. Serialize conflicting writes per job so
+overlapping attempts cannot both apply a change. Preserve the original
+deadline across all requests.
+
+### Claims
+
+Each `POST /jobs/claim` is independent. Commit the assignment and deadline
+atomically before responding. If the response is lost after commit, the job
+remains assigned to that runner in `Running` state. The runner skips execution
+of the unseen job and waits until its next poll, which may claim another job.
+At the original deadline the orchestrator marks the unseen job `TimedOut`.
+Never roll back or requeue an assignment because delivery failed.
+
+### Repeatable operations
+
+- **Registration.** Return 201 for a new runner. For the same ID and name,
+  refresh tags, preserve assignments and return 200. A different name for
+  the same ID returns 409.
+- **Dependency downloads.** Each GET returns the complete available archive
+  without changing retention. Return 404 if unavailable or expired.
+- **Log chunks.** While running before the deadline, insert each
+  `(job_id, sequence_number)` once. Return 204 for a new or identical chunk
+  and 409 for conflicting content. Reject terminal or expired jobs with 409,
+  even after staged chunks have been removed.
+- **Artifact uploads.** While running before the deadline, compare the
+  SHA-256 of the uploaded compressed bytes with the stored digest before
+  publishing. Serialize the check through rename and metadata commit.
+  Return 204 for the first publication or identical bytes. Discard duplicate
+  temporary files without replacing the archive or refreshing expiry.
+  Return 409 for different bytes or a terminal or expired job.
+- **Results.** Initialize `JOB.result_received` to false. On first acceptance,
+  atomically set it to true and persist the outcome as job status, exit code
+  and error. Treat omitted optional fields as null. For an already accepted
+  result, return 200 and the current job status if all fields match, even
+  after the deadline. Return 409 for a conflicting result. Neither case
+  repeats finalization or dependency evaluation. An orchestrator timeout or
+  cancellation leaves the flag false and rejects late results with 409,
+  including a matching `TimedOut` outcome.
+
 ## Job execution protocol
 
 Sequence of communication between runner and orchestrator.
@@ -286,22 +331,30 @@ sequenceDiagram
     R->>O: POST /runners/register with runner ID, name and tags
     O-->>R: Runner status
     R->>O: POST /jobs/claim with runner ID and tags
-    O-->>R: Job specification
-    R->>R: Init backend, forward job specification
-    R->>O: POST /jobs/{id}/logs
-    O-->>R: Logs received
-    opt Job produces artifacts
-        R->>O: POST /jobs/{id}/artifacts
-        O-->>R: Artifacts available
+    alt Assignment committed but response lost
+        O--xR: Job specification lost
+        R->>R: Wait for next independent poll
+        O->>O: Expire unseen job at original deadline
+    else Assignment received
+        O-->>R: Job specification
+        R->>R: Init backend, forward job specification
+        R->>O: POST /jobs/{id}/logs
+        O-->>R: Logs received
+        opt Job produces artifacts
+            R->>O: POST /jobs/{id}/artifacts
+            O-->>R: Artifacts available
+        end
+        R->>O: POST /jobs/{id}/result with outcome
+        alt Identical previously accepted result
+            O-->>R: Respond 200 without finalizing again
+        else Conflicting, late or missing required outputs
+            O-->>R: Reject with 409 and preserve state
+        else Job still running before its deadline
+            O->>O: Finalize job and evaluate dependent jobs
+            O-->>R: Result acknowledged
+        end
+        R->>R: Cleanup even if delivery failed
     end
-    R->>O: POST /jobs/{id}/result with outcome
-    alt Job already cancelled or timed out
-        O-->>R: Reject late result and preserve terminal state
-    else Job still running before its deadline
-        O->>O: Finalize job and evaluate dependent jobs
-        O-->>R: Result acknowledged
-    end
-    R->>R: Cleanup backend
 ```
 
 ## Pipeline execution state
