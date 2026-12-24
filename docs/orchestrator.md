@@ -23,7 +23,7 @@ network to resolv `orchestrator.ci.internal`:
 
 Mount `orchestrator-data` at `/data`. SQLite holds the authoritative pipeline
 state. Only the orchestrator accesses this volume. Runners upload outputs
-through the [HTTP API](api.md).
+through the [orchestrator HTTP API](orchestrator-openapi.md).
 
 | Path | Contents |
 |---|---|
@@ -163,75 +163,6 @@ Rebuild scheduling state from persisted jobs and dependencies. Expire overdue
 claims, keep other running jobs assigned with their original deadlines, and
 reevaluate pending jobs and pipeline outcomes. Never requeue a claimed job.
 
-## Pipeline description
-
-When a pipeline is requested, a repository is always associated with it. The 
-file `.ci.yml` is read and parsed by the orchestrator. From it, a DAG is 
-extracted, and the orchestrator start executing jobs, with respects to 
-dependencies.
-
-The `.ci.yml` need a syntax validation, and then a DAG validation. Syntax 
-failure or DAG errors result in error, pipeline is failed and no job is 
-launched.
-
-A missing `.ci.yml` just don't generate a pipeline, but it gives no error.
-
-Triggers list is strict, only listed events source can trigger the job.
-
-The .ci.yml fetch is done just after the pipeline trigger. Orchestrator must 
-fetch it using Git-based retrieval over HTTP.
-
-```
-# Sample
-
-jobs:
-  build:
-    image: alpine:latest
-    triggers: [push, nightly]
-    timeout: 600
-    tags: [docker]
-
-    env:
-      - DEBUG=1
-
-    commands:
-      - make build
-    
-    artifacts:
-      paths:
-        - build/bin.elf
-        - build/bin.map
-      expire_in: 7d
-
-  tests:
-    image: alpine:latest
-    triggers: [push, nightly]
-    needs: [build]
-    tags: [docker]
-    timeout: 600
-
-    commands:
-      - run_tests.sh build/bin.elf
-```
-
-| Key                  | Type                | Mandatory | Default   | Description                                              |
-|----------------------|---------------------|-----------|-----------|----------------------------------------------------------|
-| jobs                 | Map                 | Y         |           | Collection of jobs defined in the pipeline.              |
-| jobs.<name>          | Map                 | Y         |           | Job definition, identified by a unique name.             |
-| image                | String              | Y         |           | Container image used to execute the job.                 |
-| triggers             | List[String]        | Y         |           | Trigger kinds for which the job is executed.             |
-| needs                | List[String]        | N         | []        | Jobs that must complete successfully before execution.   |
-| timeout              | Integer             | N         | 600s      | Maximum job execution duration, in seconds.              |
-| tags                 | List[String]        | N         | []        | Tags required on a runner to execute the job.            |
-| env                  | List[String]        | N         | []        | Environment variables defined as KEY=VALUE pairs.        |
-| commands             | List[String]        | Y         |           | Ordered list of shell commands to execute.               |
-| artifacts            | Map                 | N         | null      | Artifact collection and retention configuration.         |
-| artifacts.paths      | List[String]        | Y         |           | Paths to files or directories collected as artifacts.    |
-| artifacts.expire_in  | String              | N         | 7d        | Duration after which collected artifacts are deleted.    |
-
-Only direct parent artifacts are accessible to a job. Glob pattern for 
-artifact is not supported for now.
-
 ## JobScheduler and JobDispatcher
 
 A separate component JobScheduler is responsible of selecting jobs that are 
@@ -253,6 +184,9 @@ records the runner ID, claim time and deadline and moves the job to `Running`.
 Each job runs at most once. A claimed job never returns to the queue.
 If the runner crashes or job failed to complete, the orchestrator marks the job 
 `TimedOut` at its deadline.
+
+The specified timeout of the job (extracted from pipeline description) include 
+runner processing (preparation, image pulling, artifacts retrieval, ...).
 
 Whole pipeline can be cancelled, and this have to be propagated to jobs states.
 No mechanism exists for runners to know that the job has been cancelled, once 
