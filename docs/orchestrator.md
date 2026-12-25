@@ -28,7 +28,7 @@ through the [orchestrator HTTP API](orchestrator-openapi.md).
 
 | Path | Contents |
 |---|---|
-| `/data/orchestrator.db` | Pipeline and job state, dependencies, runner records, log chunks and artifact metadata |
+| `/data/orchestrator.db` | Pipeline and job state, dependencies, runner records, log chunks, published log and artifact metadata |
 | `/data/artifacts/<pipeline_id>/<job_id>/artifacts.tar.gz` | Published job archive |
 | `/data/logs/<pipeline_id>/<job_id>.logs` | Completed job log |
 
@@ -93,6 +93,13 @@ erDiagram
         integer size_bytes
         datetime expires_at
     }
+    LOG {
+        integer job_id PK, FK
+        text storage_path
+        integer size_bytes
+        datetime published_at
+        datetime expires_at
+    }
     LOG_CHUNK {
         integer job_id PK, FK
         integer sequence_number PK
@@ -105,6 +112,7 @@ erDiagram
     JOB ||--o{ JOB_DEPENDENCY : "is prerequisite for"
     RUNNER o|--o{ JOB : executes
     JOB ||--o| ARTIFACT : produces
+    JOB ||--o| LOG : produces
     JOB ||--o{ LOG_CHUNK : emits
 ```
 
@@ -115,14 +123,24 @@ must contain at least one path. The runner packages all selected files into
 one archive with a single retention period (`expire_in`). The unique
 `ARTIFACT.job_id` constraint allows at most one archive per job.
 
-Runners forward numbered log chunks during execution. Stage them in
-`LOG_CHUNK`, deduplicating by job ID and sequence number. After execution,
-assemble the final log in sequence order and publish it by renaming a
-temporary file. Delete staged chunks only after the final file is available.
+#### Log publication and retention
 
-Logs chunk are concatened regardless of missing chunk if any. If job timeout 
-the recorded log must be saved. Log expiry are set to a default of 7d, this 
-setting is fixed for now.
+Stage chunks in `LOG_CHUNK`, deduplicating by job ID and sequence number.
+When a job reaches `Success`, `Failed`, `Cancelled` or `TimedOut`, publish
+one log if any chunks were received. Otherwise create no file or `LOG` row.
+
+1. Concatenate available chunks in ascending sequence order, skipping gaps,
+   into a temporary file beside the destination.
+2. Atomically rename the file to its final path.
+3. In one SQLite transaction, insert the `LOG` row with the final path, byte
+   count, publication time and `expires_at = published_at + 604800` (seven days),
+   then delete the job's staged chunks. The commit makes the log downloadable.
+
+`GET /jobs/{id}/logs` returns `200` only if the `LOG` row and file exist and
+`now < expires_at`. Otherwise return `404`. Periodically remove expired files
+and their rows. Downloads and restarts never extend retention.
+
+#### Artifact publication
 
 SQLite and the filesystem cannot commit an artifact upload in one transaction.
 Use this publication sequence so dependent jobs only see complete archives.
@@ -161,6 +179,11 @@ supervisor can restart the orchestrator.
 Before accepting requests, reconcile temporary files and published archives
 with SQLite. Remove abandoned uploads and archives without committed metadata.
 Treat a missing file as unavailable even if its metadata exists.
+
+Remove temporary log files, final logs without committed metadata and expired
+logs with their rows. Retry publication for terminal jobs with staged chunks
+and no `LOG` row. Report missing files for unexpired rows as unavailable.
+Preserve valid logs and their original expiry times.
 
 Rebuild scheduling state from persisted jobs and dependencies. Expire overdue
 pipelines using persisted deadlines before processing overdue claims, keep 
