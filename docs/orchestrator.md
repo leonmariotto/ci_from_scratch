@@ -195,6 +195,16 @@ pipelines using persisted deadlines before processing overdue claims, keep
 other running jobs assigned with their original deadlines, and reevaluate 
 pending jobs and pipeline outcomes. Never requeue a claimed job.
 
+## Configuration retrieval
+
+Before creating a pipeline, fetch the requested commit over HTTP once.
+Return 404 for a missing repository or commit, 504 for retrieval timeout
+and 502 for other upstream failures, including connection errors and Git
+server errors. A successful lookup of a commit without `.ci.yml` returns
+200. None of these outcomes creates a pipeline. If the file exists, create
+a pipeline and return 201 even if validation fails. Do not retry retrieval
+or schedule background work for a rejected trigger.
+
 ## Pipeline timeout
 
 `PIPELINE_TIMEOUT` must be a positive integer in seconds or startup fails.
@@ -208,6 +218,13 @@ the pipeline `TimedOut`, cancel pending and queued jobs with
 `error = pipeline_timeout` and mark running jobs `TimedOut`. Preserve terminal
 jobs. Never expire a cancelling or terminal pipeline. Reject new claims for
 expired pipelines and apply the existing late result and upload rules.
+
+Before taking a status snapshot for a job, pipeline or list, evaluate
+deadlines for the affected pipelines and their jobs using one server
+timestamp. Apply pipeline expiry first when deadlines coincide. Apply
+due job expirations and recompute dependent jobs and pipeline outcomes
+before returning the snapshot. A read at the deadline must already show
+the transition, even if the periodic worker has not run.
 
 ## JobScheduler and JobDispatcher
 

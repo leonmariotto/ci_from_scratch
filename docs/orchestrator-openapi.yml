@@ -8,6 +8,10 @@ paths:
   /pipelines:
     post:
       summary: Trigger a pipeline at the supplied commit
+      description: >-
+        Fetch the configuration once before creating a pipeline. A present
+        but invalid configuration creates a failed pipeline. Source errors
+        return an empty body and create no pipeline.
       requestBody:
         required: true
         content:
@@ -21,6 +25,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PipelineStatus' }
+        '404':
+          description: Repository or commit does not exist.
+        '502':
+          description: Upstream Git retrieval failed, including connection or server errors.
+        '504':
+          description: Git configuration retrieval timed out.
     get:
       summary: List pipelines
       responses:

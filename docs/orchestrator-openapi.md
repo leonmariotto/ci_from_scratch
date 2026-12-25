@@ -10,12 +10,17 @@ Trusted repositories. Timestamps are Unix seconds.
 
 Trigger a pipeline at the supplied commit
 
+Fetch the configuration once before creating a pipeline. A present but invalid configuration creates a failed pipeline. Source errors return an empty body and create no pipeline.
+
 **Request body (required)** `application/json` · [PipelineTrigger](#pipelinetrigger)
 
 | Status | Description | Response body |
 | --- | --- | --- |
 | 200 | No .ci.yml at this commit. No pipeline created. | — |
 | 201 | Pipeline created. | `application/json` · [PipelineStatus](#pipelinestatus) |
+| 404 | Repository or commit does not exist. | — |
+| 502 | Upstream Git retrieval failed, including connection or server errors. | — |
+| 504 | Git configuration retrieval timed out. | — |
 
 ### `GET /pipelines`
 

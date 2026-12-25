@@ -31,8 +31,9 @@ flowchart LR
     Hook -->|POST /pipelines| O[Orchestrator]
 ```
 
-The hook currently sends triggers directly. If the orchestrator is unavailable,
-the push remains in Git but the trigger can be lost. A future retry queue
+The hook sends each notification once. A 404, 502 or 504 from
+`POST /pipelines` leaves the accepted push and updated ref intact, as
+does an unavailable orchestrator. The trigger can be lost. A future retry queue
 would persist pending events on this volume until the orchestrator acknowledges them.
 
 ## Authorization
