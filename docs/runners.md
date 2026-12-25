@@ -73,6 +73,7 @@ services:
     environment:
       ORCHESTRATOR_URL: http://orchestrator.ci.internal:8000
       RUNNER_ID: "1"
+      RUNNER_CONCURRENCY: "${RUNNER_CONCURRENCY:-4}"
       RUNNER_VOLUME: ci-runner-1-data
       RUNNER_EXECUTOR: docker
       RUNNER_NETWORK: ci
@@ -322,6 +323,10 @@ A committed result stands. Otherwise the orchestrator expires the job at its dea
 
 ## Runner
 
+`RUNNER_CONCURRENCY` sets the number of execution slots per runner. Compose 
+defaults to four slots. Each slot runs one job at a time. The runner must 
+reject values that are not positive integers before registering.
+
 Before starting its execution slots, the runner sends its stable integer
 `RUNNER_ID`, name and capability tags to [POST /runners/register](orchestrator-openapi.md#post-runnersregister).
 For example, send `{"runner_id": 1, "name": "docker-1", "tags": ["docker"]}`.
@@ -334,7 +339,7 @@ The next poll is an independent claim. If a response was lost after assignment,
 the unseen job stays assigned and eventually times out under the 
 [orchestrator contract](orchestrator.md#http-retries-and-idempotency).
 
-Each of the runner's four execution slots follows this loop independently.
+Each configured execution slot follows this loop independently.
 The runner handles all communication with the orchestrator. The backend starts
 the Job Executor and exposes its logs, exit status and outputs to the runner.
 
