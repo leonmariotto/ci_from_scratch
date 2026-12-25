@@ -250,7 +250,7 @@ Get runner information
 | `repository` | [RepositoryRevision](#repositoryrevision) | Yes |  |
 | `image` | `string` | Yes |  |
 | `commands` | array of `string` | Yes |  |
-| `env` | map of `string` | Yes |  |
+| `env` | array of `string` | Yes |  |
 | `artifacts` | [ArtifactSpec](#artifactspec) or `null` | Yes |  |
 | `dependencies` | array of [Dependency](#dependency) | Yes |  |
 

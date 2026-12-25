@@ -297,7 +297,7 @@ components:
         repository: { $ref: '#/components/schemas/RepositoryRevision' }
         image: { type: string }
         commands: { type: array, items: { type: string } }
-        env: { type: object, additionalProperties: { type: string } }
+        env: { type: array, items: { type: string } }
         artifacts:
           oneOf:
             - $ref: '#/components/schemas/ArtifactSpec'

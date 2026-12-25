@@ -11,7 +11,25 @@ launched.
 
 A missing `.ci.yml` just don't generate a pipeline, but it gives no error.
 
-Triggers list is strict, only listed events source can trigger the job.
+`triggers` list is strict, only listed events source can trigger the job. For 
+now (v1) only `push` is a valid trigger name.
+
+The following rules apply:
+- Unknow fields are treated as error.
+- Duplicate job names, and duplicates YAML keys are treated as error.
+- Empty command list is valid, it should produce a job, the runner should setup 
+and cleanup the execution environment as usual.
+- Timeout must be positive number, otherwise it is treated as error.
+- Environment variable must be a list of string of the form `ID[=VAL]` 
+without space, otherwise, it is treated as error.
+- Duration syntax support an integer followed by the following identifier : `h` 
+for hours, `d` for days, `w` for weeks, `m` for month, `y` for years. This 
+apply to artifacts.expire_in fields. An invalid syntacx is treated as error.
+- Path must be valid UNIX path, otherwise it is treated as error.
+- Duplicate dependency in `needs` list must generate an error.
+
+The commands list is executed in the same POSIX shell, with `set -e` enabled. 
+So if a command file, subsequent commands are not executed.
 
 The .ci.yml fetch is done just after the pipeline trigger. Orchestrator must 
 fetch it using Git-based retrieval over HTTP.
@@ -25,12 +43,12 @@ rejected.
 jobs:
   build:
     image: alpine:latest
-    triggers: [push, nightly]
+    triggers: [push]
     timeout: 600
     tags: [docker]
 
     env:
-      - DEBUG=1
+      - "DEBUG=1"
 
     commands:
       - make build
@@ -43,7 +61,7 @@ jobs:
 
   tests:
     image: alpine:latest
-    triggers: [push, nightly]
+    triggers: [push]
     needs: [build]
     tags: [docker]
     timeout: 600
