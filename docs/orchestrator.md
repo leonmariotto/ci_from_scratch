@@ -167,7 +167,7 @@ reevaluate pending jobs and pipeline outcomes. Never requeue a claimed job.
 
 A separate component JobScheduler is responsible of selecting jobs that are 
 ready to run from the DAG. The component then send the job to the dispatcher.
-Use FIFO scheme internally, no priority.
+Use FIFO ordering without priorities.
 
 Register each runner under its supplied integer ID before accepting claims.
 On restart, registration with the same ID and name refreshes tags without
@@ -176,8 +176,10 @@ Check the registered ID against the job assignment on every log upload,
 artifact upload and result. The ID identifies the runner in this trusted
 environment and does not authenticate it.
 
-The dispatcher selects a queued job matching the runner's tags. It atomically 
-records the runner ID, claim time and deadline and moves the job to `Running`.
+The dispatcher selects the first queued job matching the runner's tags using
+`ORDER BY queued_at ASC, id ASC`. When timestamps match, the job with the
+lower ID goes first. The dispatcher atomically records the runner ID, claim 
+time and deadline and moves the job to `Running`.
 
 ## Job lifecycle
 
