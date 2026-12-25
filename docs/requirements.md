@@ -22,10 +22,13 @@ dependency condition immediately.
   validation error, and start no jobs if its configuration violates the
   pipeline configuration schema or contains an invalid dependency graph.
 - **SWE-005** The software shall mark a job `Skipped` when its trigger list
-  excludes the pipeline event.
+  excludes the pipeline event. An empty trigger list is valid and excludes
+  every event.
 - **SWE-052** The software shall distinguish an unavailable pipeline
   configuration source from a commit that does not contain a pipeline
-  configuration.
+  configuration. For `POST /pipelines`, it shall return 404 for a missing
+  repository or commit, 502 for other upstream failures and 504 for source
+  retrieval timeout. None of these errors shall create a pipeline.
 
 ## Scheduling and execution
 
@@ -70,6 +73,9 @@ dependency condition immediately.
   downloads.
 - **SWE-016** The software shall expose each pipeline's repository, commit,
   status, and job list, including each job's name and current status.
+  Before reading pipeline or job status, including lists, the software
+  shall apply deadlines at or before the read time and reflect the resulting
+  job and pipeline transitions in that same response.
 
 ## Cancellation and pipeline outcome
 
@@ -86,7 +92,8 @@ dependency condition immediately.
   4. Otherwise → `Success`
 
 - **SWE-053** The software shall allow a pipeline to override the configurable
-  default timeout, measured from pipeline creation.
+  default timeout, measured from pipeline creation. Pipeline and job
+  timeout values in YAML shall be positive integers in seconds.
 - **SWE-054** At pipeline expiry, the software shall cancel pending and queued
   jobs, mark running jobs `TimedOut`, and preserve terminal outcomes.
 - **SWE-055** The software shall cap job deadlines at the pipeline deadline

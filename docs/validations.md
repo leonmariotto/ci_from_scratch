@@ -47,16 +47,21 @@ or the deferred coverage section and track execution results separately.
   [orchestrator API](orchestrator-openapi.md). Create real Git commits with
   configurations following [pipeline-schema.md](pipeline-schema.md).
 - Poll observable states with a bounded wait; do not rely on fixed sleeps for
-  state transitions. Record the poll interval, wait limit and expiry
-  tolerance before each run. Fail on wait exhaustion and retain the last
+  state transitions. Record the poll interval and wait limit before each
+  run. Fail on wait exhaustion and retain the last
   response. Use the default 10800 s pipeline and 600 s job timeouts unless
   overridden. For deadline checks, run the client and orchestrator on the
   same clock. Record Unix seconds immediately before sending the request
   and immediately after receiving the response. For duration T, require
   the deadline in the inclusive interval [start + T, receipt + T] when
   measuring an uncapped deadline from that request.
-  For timed tests, record the returned deadlines and allow a bounded polling
-  tolerance, not an extension of the specified deadline.
+- When checking status at expiry, run the scenario once per applicable
+  endpoint in isolation. In each run, send the first request at or after
+  the recorded deadline to the endpoint under test. The status endpoints are
+  `GET /jobs/{id}` (the running job), `GET /pipelines/{id}`,
+  `GET /pipelines/{id}/jobs` and `GET /pipelines`. Check the first response
+  for every expected state it exposes. Fail immediately on stale status.
+  Read the other endpoints to verify the remaining states.
 - Match automatic pipelines by repository URL, full ref and commit SHA.
   Record pipeline IDs before sending explicit notifications and track
   subsequent jobs by pipeline ID and job ID, never by list position.
@@ -118,8 +123,19 @@ or the deferred coverage section and track execution results separately.
 3. Replay the second notification twice via `POST /pipelines` with the
    same repository URL, commit SHA, ref and `trigger_kind: push`. Record
    both responses and wait for both pipelines to queue.
-4. Submit a trigger for a repository source known to be unavailable
-   (e.g. a closed test HTTP port), using a valid-looking ref and commit SHA.
+4. For each source failure below, start fresh and record the pipeline ID
+   set. Submit one `POST /pipelines` using a controlled Git HTTP source.
+   Keep the ref and SHA valid except for the specified missing revision.
+   For the timeout case, set the client's wait limit above the orchestrator's
+   retrieval timeout. Compare the pipeline ID set after the response.
+
+| Git source fixture | Expected HTTP status |
+| --- | ---: |
+| Missing repository | 404 |
+| Existing repository without the requested commit | 404 |
+| Git endpoint returns 500 | 502 |
+| Proxy resets the connection | 502 |
+| Proxy accepts the request and withholds the response until timeout | 504 |
 
 ### Expected results
 
@@ -129,13 +145,13 @@ or the deferred coverage section and track execution results separately.
   Before any claim, the jobs are queued.
 - Both explicit notifications return 201. All four pipeline IDs are
   distinct and their job ID sets are pairwise disjoint.
-- The unavailable source is not treated as a successful no-configuration
-  response; an observable error distinguishes it from VAL-001. The exact
-  error response is not yet specified.
+- Each failed lookup returns the listed status with an empty body and
+  leaves the pipeline ID set unchanged. VAL-001 covers a successful lookup
+  of a commit without a configuration.
 
 ## VAL-003 — Invalid pipeline configuration (parameterized)
 
-**Requirements:** SWE-004, SWE-040
+**Requirements:** SWE-004, SWE-040, SWE-053
 
 **Test type:** API
 
@@ -159,6 +175,10 @@ or the deferred coverage section and track execution results separately.
 | Empty pipeline | `jobs: {}` |
 | Invalid job timeout | Set `jobs.A.timeout: 0` |
 | Invalid pipeline timeout | Set top-level `timeout: 0` |
+| Job timeout type | Independently set A's timeout to `"600"`, `3h`, `1.5`, `true` and `-1` |
+| Pipeline timeout type | Independently set top-level timeout to `"600"`, `3h`, `1.5`, `true` and `-1` |
+| Missing triggers | Omit A's `triggers` |
+| Invalid trigger type | Independently set A's `triggers` to `null` and `push` |
 | Invalid trigger | A has `triggers: [unknown]` |
 | Duplicate dependency | A has `needs: [B, B]` |
 | Undefined dependency | Job needs a nonexistent job |
@@ -255,12 +275,11 @@ Only ready jobs are claimable. Skipping propagates through
 multiple dependency levels without affecting D. The pipeline does not
 become terminal while D is running. The final status matches the table.
 
-The skipped-prerequisite variant is deferred until the permitted trigger
-list semantics are clarified (v1 supports only `push`).
+See VAL-011 for trigger exclusion and skipped prerequisites.
 
 ## VAL-006 — Concurrent claim and unreported job expiry
 
-**Requirements:** SWE-009, SWE-011, SWE-012
+**Requirements:** SWE-009, SWE-011, SWE-012, SWE-016
 
 **Test type:** API
 
@@ -274,8 +293,8 @@ list semantics are clarified (v1 supports only `push`).
 3. Do not send a result from the winning runner (simulate loss of the runner
    without restarting any service). Issue one additional claim per runner
    before expiry and verify the job is still `Running`.
-4. At the deadline, poll for the expected terminal states within the
-   recorded tolerance. Claim once per runner again, submit late success
+4. Perform the first-read expiry checks from the shared environment.
+   Claim once per runner again, submit late success
    from the winner and re-read both states.
 
 ### Expected results
@@ -371,7 +390,7 @@ This checks recorded cancellation, not termination of running commands.
 
 ## VAL-009 — Pipeline deadline and capped job deadline
 
-**Requirements:** SWE-018, SWE-053, SWE-054, SWE-055
+**Requirements:** SWE-016, SWE-018, SWE-053, SWE-054, SWE-055
 
 **Test type:** API
 
@@ -393,8 +412,8 @@ hook request interval at the HTTP boundary and record its pipeline ID.
    default job timeouts and a successful A.
 3. Verify B's returned deadline equals the pipeline deadline. Do not submit a
    result for B or request another claim until expiry.
-4. At the deadline, poll for the expected pipeline and job states within
-   the recorded tolerance. Claim with the all-tags runner and expect 204.
+4. Perform the first-read expiry checks from the shared environment
+   for the second pipeline. Claim with the all-tags runner and expect 204.
 
 ### Expected results
 
@@ -470,3 +489,27 @@ downloadable outputs. No completed job's container or workspace remains.
 
 This does not validate multi-producer read-only isolation, concurrent slot
 capacity, cleanup following failures, or runner crash recovery.
+
+## VAL-011 — Empty trigger lists and skipped prerequisites
+
+**Requirements:** SWE-005, SWE-007, SWE-018
+
+**Test type:** API
+
+### Procedure
+
+1. Push a pipeline with A using `triggers: []`, B needing A and C needing B.
+   B and C use `triggers: [push]`. In the mixed variant add independent
+   job D with `triggers: [push]`. In the all-skipped variant omit D.
+2. Wait for A, B and C to become `Skipped`. Register an untagged runner.
+3. In the mixed variant claim D, verify no other job is claimable and
+   submit success for D. In the all-skipped variant attempt one claim.
+4. Read the terminal pipeline status, validation error and job list.
+
+### Expected results
+
+- Neither variant reports a validation error. A, B and C remain `Skipped`.
+- With D, the only assignment is D, the next claim returns 204 and
+  both D and the pipeline finish in `Success`.
+- Without D, the claim returns 204 and the pipeline finishes in `Failed`
+  under the all-skipped rule in SWE-018.
