@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Read the index so partially staged YAML changes stay out of the commit.
+# Generate documentation from staged inputs only.
 uv run docs/build_openapi_md.py --staged
-git add -- docs/orchestrator-openapi.md docs/git-server-openapi.md
+uv run docs/build_validation_coverage.py --staged
+git add -- docs/orchestrator-openapi.md docs/git-server-openapi.md docs/validation_coverage.md

@@ -17,3 +17,10 @@ job container.
 ## Specifications
 
 See the `docs` folder for a complete specification.
+
+### Validation coverage
+
+View the [coverage matrix](docs/validation_coverage.md) or rebuild it with
+`uv run docs/build_validation_coverage.py`. Enable the pre-commit hook once
+per clone with `git config core.hooksPath .githooks`. It regenerates and
+stages the matrix and API documentation from the staged source files.
