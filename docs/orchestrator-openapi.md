@@ -214,7 +214,8 @@ Get runner information
 | `pipeline_id` | `integer` | Yes |  |
 | `repository` | [RepositoryRevision](#repositoryrevision) | Yes |  |
 | `ref` | `string` | Yes |  |
-| `status` | `string` | Yes | Allowed: `Created`, `Validating`, `Queued`, `Running`, `Cancelling`, `Failed`, `Cancelled`, `Success` |
+| `status` | `string` | Yes | Allowed: `Created`, `Validating`, `Queued`, `Running`, `Cancelling`, `Failed`, `Cancelled`, `TimedOut`, `Success` |
+| `deadline` | `int64` | Yes | Pipeline deadline in Unix seconds |
 | `validation_error` | `string` or `null` | No |  |
 | `jobs` | array of [JobStatus](#jobstatus) | Yes |  |
 
@@ -245,7 +246,7 @@ Get runner information
 | `job_id` | `integer` | Yes |  |
 | `pipeline_id` | `integer` | Yes |  |
 | `name` | `string` | Yes |  |
-| `deadline` | `int64` | Yes |  |
+| `deadline` | `int64` | Yes | Job deadline in Unix seconds capped at the pipeline deadline |
 | `repository` | [RepositoryRevision](#repositoryrevision) | Yes |  |
 | `image` | `string` | Yes |  |
 | `commands` | array of `string` | Yes |  |

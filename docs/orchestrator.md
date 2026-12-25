@@ -12,6 +12,7 @@ network to resolv `orchestrator.ci.internal`:
     volumes:
       - orchestrator-data:/data
     environment:
+      PIPELINE_TIMEOUT: "${PIPELINE_TIMEOUT:-10800}"
       GIT_SERVER_URL: http://git.ci.internal:8080
     networks:
       ci:
@@ -52,6 +53,8 @@ erDiagram
         text validation_error
         text status
         datetime created_at
+        integer timeout_seconds
+        datetime deadline
         datetime cancel_requested_at
         datetime finished_at
     }
@@ -160,8 +163,23 @@ with SQLite. Remove abandoned uploads and archives without committed metadata.
 Treat a missing file as unavailable even if its metadata exists.
 
 Rebuild scheduling state from persisted jobs and dependencies. Expire overdue
-claims, keep other running jobs assigned with their original deadlines, and
-reevaluate pending jobs and pipeline outcomes. Never requeue a claimed job.
+pipelines using persisted deadlines before processing overdue claims, keep 
+other running jobs assigned with their original deadlines, and reevaluate 
+pending jobs and pipeline outcomes. Never requeue a claimed job.
+
+## Pipeline timeout
+
+`PIPELINE_TIMEOUT` must be a positive integer in seconds or startup fails.
+At creation, persist the default and `deadline = created_at + timeout_seconds`.
+During validation, apply any valid top-level `timeout` override to both fields
+using the original creation time. Expire immediately if already overdue.
+
+Check deadlines periodically even without runner polls, and within each
+transaction before changing state. At or after the deadline, atomically mark
+the pipeline `TimedOut`, cancel pending and queued jobs with
+`error = pipeline_timeout` and mark running jobs `TimedOut`. Preserve terminal
+jobs. Never expire a cancelling or terminal pipeline. Reject new claims for
+expired pipelines and apply the existing late result and upload rules.
 
 ## JobScheduler and JobDispatcher
 
@@ -179,7 +197,8 @@ environment and does not authenticate it.
 The dispatcher selects the first queued job matching the runner's tags using
 `ORDER BY queued_at ASC, id ASC`. When timestamps match, the job with the
 lower ID goes first. The dispatcher atomically records the runner ID, claim 
-time and deadline and moves the job to `Running`.
+time and deadline and moves the job to `Running`. Set the job deadline to 
+`min(claimed_at + job.timeout_seconds, pipeline.deadline)`.
 
 ## Job lifecycle
 
@@ -309,6 +328,11 @@ branch can continue execution.
 stateDiagram-v2
     state Outcome <<choice>>
     [*] --> Created
+    Created --> TimedOut: Pipeline deadline
+    Validating --> TimedOut: Pipeline deadline
+    Queued --> TimedOut: Pipeline deadline
+    Running --> TimedOut: Pipeline deadline
+    TimedOut --> [*]
     Created --> Validating
     Validating --> Failed: Invalid configuration or DAG
     Validating --> Queued: Runnable jobs available
@@ -318,7 +342,7 @@ stateDiagram-v2
     Running --> Cancelling: Cancellation requested
     Running --> Outcome: All jobs terminal
     Cancelling --> Outcome: All jobs terminal
-    Outcome --> Failed: Any failure or timeout, or all jobs skipped
+    Outcome --> Failed: Any job failure or job timeout, or all jobs skipped
     Outcome --> Cancelled: Otherwise, cancellation requested
     Outcome --> Success: Otherwise
     Failed --> [*]
@@ -359,6 +383,8 @@ classDiagram
         +PipelineState state
         +TriggerKind trigger_kind
         +datetime created_at
+        +int timeout_seconds
+        +datetime deadline
         +datetime cancel_requested_at
         +datetime finished_at
     }

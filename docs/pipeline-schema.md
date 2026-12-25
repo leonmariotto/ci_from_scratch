@@ -20,12 +20,16 @@ The following rules apply:
 - Job names are case-sensitive and must match `^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`.
 - Empty command list is valid, it should produce a job, the runner should setup 
 and cleanup the execution environment as usual.
-- Timeout must be positive number, otherwise it is treated as error.
+- Pipeline and job timeouts must be positive integers in seconds.
+- Optional top-level `timeout` overrides the orchestrator's `PIPELINE_TIMEOUT`
+  (default 10800). It includes validation, queueing and execution. Each
+  job's own timeout starts at claim and cannot extend the pipeline deadline.
 - Environment variable must be a list of string of the form `ID[=VAL]` 
 without space, otherwise, it is treated as error.
 - Duration syntax support an integer followed by the following identifier : `h` 
-for hours, `d` for days, `w` for weeks, `m` for month, `y` for years. This 
-apply to artifacts.expire_in fields. An invalid syntacx is treated as error.
+for hours, `d` for days, `w` for weeks, `m` for month, `y` for years. When 
+identifier is missing the value is in seconds. This apply to
+artifacts.expire_in and timeouts fields. An invalid syntax is treated as error. 
 - Path must be valid UNIX path, otherwise it is treated as error.
 - Duplicate dependency in `needs` list must generate an error.
 - Images must have **git** to clone repository and a valid POSIX shell, 
@@ -42,6 +46,7 @@ rejected.
 
 ```
 # Sample
+timeout: 3h
 
 jobs:
   build:

@@ -53,10 +53,10 @@ dependency condition immediately.
   (including a nonzero exit code) or a definitive failure to upload a required
   output. A runner-reported timeout or a deadline reached without an accepted
   result shall take precedence over `Failed` and result in `TimedOut` (SWE-012).
-- **SWE-014** For each job that produced logs, the software shall keep its
-  execution log available for download after the job reaches `Success`,
-  `Failed`, `Cancelled` or `TimedOut`. The log shall preserve output order
-  without duplicating retried chunks.
+- **SWE-014** For each job that produced logs, the software shall keep 
+  successfully received execution log available for download after the job 
+  reaches `Success`, `Failed`, `Cancelled` or `TimedOut`. The log shall 
+  preserve output order without duplicating retried chunks.
 - **SWE-015** The software shall make each published artifact archive
   downloadable by job ID until its retention period expires, then deny further
   downloads.
@@ -71,9 +71,17 @@ dependency condition immediately.
 - **SWE-018** For a valid pipeline, the software shall determine its final
   status only after all jobs are terminal, using the first matching rule below.
 
-  1. Any job failed or timed out, or all jobs were skipped → `Failed`
-  2. Cancellation was requested → `Cancelled`
-  3. Otherwise → `Success`
+  1. Pipeline deadline expired before completion or cancellation → `TimedOut`
+  2. Any job failed or timed out, or all jobs were skipped → `Failed`
+  3. Cancellation was requested → `Cancelled`
+  4. Otherwise → `Success`
+
+- **SWE-047** The software shall allow a pipeline to override the configurable
+  default timeout, measured from pipeline creation.
+- **SWE-048** At pipeline expiry, the software shall cancel pending and queued
+  jobs, mark running jobs `TimedOut` and preserve terminal outcomes.
+- **SWE-049** The software shall cap job deadlines at the pipeline deadline
+  and preserve both deadlines across orchestrator restarts.
 
 Cancellation concerns recorded status. Commands already executing may continue
 until they exit or reach their deadline.

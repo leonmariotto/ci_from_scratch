@@ -247,14 +247,15 @@ components:
 
     PipelineStatus:
       type: object
-      required: [pipeline_id, repository, ref, status, jobs]
+      required: [pipeline_id, repository, ref, status, deadline, jobs]
       properties:
         pipeline_id: { type: integer }
         repository: { $ref: '#/components/schemas/RepositoryRevision' }
         ref: { type: string }
         status:
           type: string
-          enum: [Created, Validating, Queued, Running, Cancelling, Failed, Cancelled, Success]
+          enum: [Created, Validating, Queued, Running, Cancelling, Failed, Cancelled, TimedOut, Success]
+        deadline: { type: integer, format: int64, description: Pipeline deadline in Unix seconds }
         validation_error: { type: [string, 'null'] }
         jobs:
           type: array
@@ -292,7 +293,7 @@ components:
         job_id: { type: integer }
         pipeline_id: { type: integer }
         name: { type: string }
-        deadline: { type: integer, format: int64 }
+        deadline: { type: integer, format: int64, description: Job deadline in Unix seconds capped at the pipeline deadline }
         repository: { $ref: '#/components/schemas/RepositoryRevision' }
         image: { type: string }
         commands: { type: array, items: { type: string } }

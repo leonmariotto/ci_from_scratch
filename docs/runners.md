@@ -297,6 +297,7 @@ zero. HTTP retries never rerun the executor.
 
 For job requests, the original deadline bounds both waits and transfers.
 Check it before each attempt and interrupt outstanding work at expiry.
+The orchestrator caps the assigned job deadline at the pipeline deadline.
 Monitor the deadline independently of log delivery. At expiry, cancel any
 running executor and proceed to cleanup. The orchestrator enforces the
 timeout. An earlier timeout reported by the backend can still be submitted
