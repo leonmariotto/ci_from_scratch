@@ -219,6 +219,14 @@ Set `failure_reason` to one of these strings for `Failed` and null otherwise.
 If both execution and artifact handling fail, report `ARTIFACT_ERROR`
 and log both failures.
 
+The following rules apply for job execution status:
+- Declared artifact missing produce a `Failed` job.
+- Required artifact upload fail produce a `Failed` job.
+- Log chunk upload fail should not produce a `Failed` job, continue execution.
+- Commands fail but produce artifacts: publish available artifacts and report 
+failure.
+- Dependency artifacts expired produce a `Failed` job with `DEPENDENCY_ERROR`.
+
 ### Job preparation and execution
 
 The runner agent selects an execution backend and passes it the
