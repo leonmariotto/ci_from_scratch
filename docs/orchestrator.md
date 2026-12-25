@@ -209,6 +209,9 @@ If the runner crashes or job failed to complete, the orchestrator marks the job
 The specified timeout of the job (extracted from pipeline description) include 
 runner processing (preparation, image pulling, artifacts retrieval, ...).
 
+A job specifying runners tag that don't exist (not registered) will leave the 
+job unclaimed and the pipeline stale until pipeline timeout.
+
 Whole pipeline can be cancelled, and this have to be propagated to jobs states.
 No mechanism exists for runners to know that the job has been cancelled, once 
 a runner have started a job, it must run to completion, error or timeout.
