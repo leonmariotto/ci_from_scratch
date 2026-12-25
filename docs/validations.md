@@ -35,7 +35,9 @@ or the deferred coverage section and track execution results separately.
 ## Test environment
 
 - Start the Git server and orchestrator with isolated data volumes and a
-  provisioned test SSH key. Use a unique repository per test case.
+  provisioned test SSH key. Start each independent scenario and each
+  parameterized variant with fresh volumes and a unique repository. Keep
+  shared state only for steps explicitly involving multiple pipelines.
 - For API tests, disable real runners. Register test runners through the
   actual API, claim jobs and submit results, logs and artifacts from the test.
   These tests validate orchestration, not execution by the runner.
@@ -45,9 +47,28 @@ or the deferred coverage section and track execution results separately.
   [orchestrator API](orchestrator-openapi.md). Create real Git commits with
   configurations following [pipeline-schema.md](pipeline-schema.md).
 - Poll observable states with a bounded wait; do not rely on fixed sleeps for
-  state transitions. Use sufficiently long deadlines unless testing expiry.
+  state transitions. Record the poll interval, wait limit and expiry
+  tolerance before each run. Fail on wait exhaustion and retain the last
+  response. Use the default 10800 s pipeline and 600 s job timeouts unless
+  overridden. For deadline checks, run the client and orchestrator on the
+  same clock. Record Unix seconds immediately before sending the request
+  and immediately after receiving the response. For duration T, require
+  the deadline in the inclusive interval [start + T, receipt + T] when
+  measuring an uncapped deadline from that request.
   For timed tests, record the returned deadlines and allow a bounded polling
   tolerance, not an extension of the specified deadline.
+- Match automatic pipelines by repository URL, full ref and commit SHA.
+  Record pipeline IDs before sending explicit notifications and track
+  subsequent jobs by pipeline ID and job ID, never by list position.
+- For API tests, expect 200 and verify the assigned job ID on a successful
+  claim. For a negative check, issue one claim with compatible tags and
+  expect 204. Never automatically retry a claim after a transport error.
+  For cancellation, expect 200 and poll until the pipeline is terminal
+  before checking final states or submitting post-cancellation results.
+- Submit results with the path job ID and assigned runner ID unless testing
+  ownership. Use `(outcome, exit_code, failure_reason)` values
+  `(Success, 0, null)`, `(Failed, 1, EXECUTOR_FAILED)` and
+  `(TimedOut, null, null)` unless otherwise specified. Expect 200 on acceptance.
 - Clean up the test deployment and data between independent scenarios.
   Retain request/response data, commit and job IDs, logs and expected/actual
   outcomes as test evidence.
@@ -66,7 +87,9 @@ or the deferred coverage section and track execution results separately.
 
 1. Create a repository through the management API; list and retrieve it.
 2. Push a commit without `.ci.yml` using the provisioned SSH key. Record
-   the commit SHA and branch ref.
+   the commit SHA and branch ref. Capture the post-receive hook's
+   notification and response. Once the hook finishes, list pipelines
+   and check for that revision before continuing.
 3. Attempt to create another repository with the same name.
 4. Delete the original repository using its ID after the checks.
 
@@ -74,8 +97,8 @@ or the deferred coverage section and track execution results separately.
 
 - Creation succeeds (201), and listing and retrieval return the same
   repository ID and name.
-- The push succeeds, and Git reports the expected remote ref. No new
-  pipeline or configuration error is reported for that commit.
+- The push succeeds, and Git reports the expected remote ref. The hook's
+  request returns 200 with an empty body and no pipeline matches the commit.
 - Duplicate creation returns 409. The original repository ID, ref and
   commit contents remain unchanged (verify by fetching).
 - Deletion returns 204; retrieval returns 404 and the repository is absent
@@ -92,8 +115,9 @@ or the deferred coverage section and track execution results separately.
 1. Push a commit containing two independent jobs with valid configurations.
 2. Observe the automatically created pipeline. Push a second commit updating
    the same branch and observe its pipeline.
-3. Submit the same valid push notification twice via `POST /pipelines`,
-   recording both responses.
+3. Replay the second notification twice via `POST /pipelines` with the
+   same repository URL, commit SHA, ref and `trigger_kind: push`. Record
+   both responses and wait for both pipelines to queue.
 4. Submit a trigger for a repository source known to be unavailable
    (e.g. a closed test HTTP port), using a valid-looking ref and commit SHA.
 
@@ -103,8 +127,8 @@ or the deferred coverage section and track execution results separately.
   ref and resulting commit SHA, without a manually issued trigger.
 - Pipeline status and job list expose both names and their current states.
   Before any claim, the jobs are queued.
-- Both explicit notifications return distinct pipeline IDs, even though
-  repository and commit are identical. Each pipeline has its own job IDs.
+- Both explicit notifications return 201. All four pipeline IDs are
+  distinct and their job ID sets are pairwise disjoint.
 - The unavailable source is not treated as a successful no-configuration
   response; an observable error distinguishes it from VAL-001. The exact
   error response is not yet specified.
@@ -117,10 +141,13 @@ or the deferred coverage section and track execution results separately.
 
 ### Procedure
 
-1. Start with a valid one-job configuration.
-2. Push a separate commit for each invalid variant in the table.
-3. Inspect each pipeline and attempt to claim a job with a registered runner
-   whose tags match the job requirements.
+1. Prepare a valid job A locally using the shared defaults. Do not push
+   the baseline. For dependency variants requiring B, add a second valid
+   job B with the same defaults.
+2. Apply only the indicated mutation and push the invalid configuration.
+   Write duplicate keys directly in the YAML text to preserve both entries.
+3. Wait for the pipeline to fail, inspect its jobs and attempt one claim
+   with a registered untagged runner.
 
 | Variant | Invalid configuration |
 | --- | --- |
@@ -130,9 +157,10 @@ or the deferred coverage section and track execution results separately.
 | Unknown field | Unrecognized job key |
 | Duplicate key | Same job name twice in YAML |
 | Empty pipeline | `jobs: {}` |
-| Invalid timeout | Job timeout of zero; independently, pipeline timeout of zero |
-| Invalid trigger | Trigger name not allowed by the schema |
-| Duplicate dependency | Same prerequisite listed twice |
+| Invalid job timeout | Set `jobs.A.timeout: 0` |
+| Invalid pipeline timeout | Set top-level `timeout: 0` |
+| Invalid trigger | A has `triggers: [unknown]` |
+| Duplicate dependency | A has `needs: [B, B]` |
 | Undefined dependency | Job needs a nonexistent job |
 | Self-dependency | Job needs itself |
 | Dependency cycle | A needs B, B needs A |
@@ -153,16 +181,18 @@ A registered runner with matching tags receives 204 on its claim.
 
 1. Create three queued jobs, with required tags `[hw]`, `[docker, linux]`
    and `[docker]`, respectively. Trigger separate pipelines in that order,
-   waiting for each to queue before creating the next; all use long deadlines.
+   waiting for each to queue before creating the next. Record job IDs.
+   Check that the second job has a lower ID than the third so a tie in
+   `queued_at` gives the same order under the documented FIFO rule.
 2. Attempt a claim with an unregistered ID.
 3. Register runner R with tags `[docker, linux]`. Claim one job and inspect
    runner status.
 4. Register R again with the same name and tags `[hw]`, then claim again.
 5. Attempt registration with R's ID and a different name.
 6. Claim again with R.
-7. In a separate pipeline, omit all optional job fields. Set the pipeline
-   deadline more than 600 seconds after the claim. Claim the job with a
-   runner that has no tags and inspect the returned specification.
+7. In a separate pipeline, omit all optional job fields. Record the claim
+   request interval for an untagged runner. Verify the pipeline deadline
+   exceeds response receipt + 600 s and inspect the returned specification.
 
 ### Expected results
 
@@ -177,7 +207,8 @@ A registered runner with matching tags receives 204 on its claim.
   remain unchanged.
 - The final claim returns 204 while the `[docker]` job remains queued.
 - The untagged runner receives the minimal job with empty environment and
-  dependency lists, null artifacts and a deadline 600 seconds after the claim.
+  dependency lists, null artifacts and an uncapped deadline
+  within the bounds calculated from the claim request and a 600 s timeout.
 
 This case covers only some defaults under SWE-026. It omits artifact retention.
 
@@ -202,12 +233,15 @@ flowchart LR
 ### Procedure
 
 1. Claim A and verify no other job is claimable until A succeeds.
-2. Submit success for A. Claim B and D using registered test runners;
-   verify C and E cannot be claimed yet.
+2. Submit success for A. Wait for B and D to queue. Claim twice and
+   verify the returned IDs are exactly B and D in either order. Confirm
+   C and E are pending and another compatible claim returns 204.
 3. Submit the parameterized outcome for B while keeping D running.
 4. For success, claim C and complete it successfully, then do the same for E.
-   For failure or timeout, verify C and E cannot be claimed.
-5. Complete D successfully.
+   For failure or timeout, wait for both C and E to become `Skipped`
+   and verify a compatible claim returns 204.
+5. Verify D is still running and the pipeline is nonterminal. Complete D
+   successfully and wait for the final pipeline status.
 
 | B outcome | C and E | D | Final pipeline |
 | --- | --- | --- | --- |
@@ -232,18 +266,22 @@ list semantics are clarified (v1 supports only `push`).
 
 ### Procedure
 
-1. Create a pipeline with exactly one compatible job, with a short job
-   timeout (e.g. 10 seconds) and a much longer pipeline timeout. Register two test runners.
-2. Send simultaneous claim requests from both runners using a start barrier.
+1. Create a pipeline with exactly one compatible job, with `timeout: 10`
+   on the job and the default pipeline timeout. Register two compatible runners.
+2. Release two independent clients from one barrier, each sending one
+   claim for a different runner. Collect both responses before proceeding.
+   Either runner may win. Record the winner and returned job deadline.
 3. Do not send a result from the winning runner (simulate loss of the runner
-   without restarting any service). Continue claims from both runners.
-4. After the job deadline, query job and pipeline status; submit a late
-   success result from the assigned runner.
+   without restarting any service). Issue one additional claim per runner
+   before expiry and verify the job is still `Running`.
+4. At the deadline, poll for the expected terminal states within the
+   recorded tolerance. Claim once per runner again, submit late success
+   from the winner and re-read both states.
 
 ### Expected results
 
 Exactly one claim returns 200 with the job; the other returns
-204. No subsequent claim returns the job. At the deadline the job becomes
+204. All four subsequent claims return 204. At the deadline the job becomes
 `TimedOut` and the pipeline becomes `Failed`. The late result returns 409
 and cannot alter either terminal status.
 
@@ -255,27 +293,32 @@ and cannot alter either terminal status.
 
 ### Preconditions
 
-Create a one-job pipeline declaring a required artifact with a long
-retention period. Register R1 and R2; claim the job with R1.
+Declare `artifacts: {paths: [payload.txt], expire_in: 7d}` on the only job.
+Prepare two tar.gz archives containing only `payload.txt`, with content
+`one` and `two` respectively (no newline). Save the compressed bytes for
+all retries. Register R1 and R2 and claim the job with R1.
 
 ### Procedure
 
-1. Attempt a result, a log chunk and a valid artifact upload using R2.
+1. Using R2, submit a timeout result, log chunk 1 (`X`) and the second
+   archive. Verify the job remains running and artifact download returns
+   404. Use the sending runner's ID in `X-Runner-ID` for each upload.
 2. From R1, upload log chunk 2 (`B`), then chunk 0 (`A`), then repeat
-   chunk 0 with identical content. Attempt chunk 0 with different content.
+   chunk 0 with identical content. Attempt chunk 0 with content `X`.
 3. For the success variant, submit success before publishing the required
-   archive; verify rejection, then publish the archive. Repeat the upload
-   with identical compressed bytes, then with different valid archive bytes.
+   archive; verify rejection, then publish the first archive. Repeat the upload
+   with identical compressed bytes, then upload the second archive.
 4. Finish the job using the variant below. For an accepted result, repeat
-   it identically and then try a conflicting result. For cancellation, send
-   a new result after the cancellation.
+   it identically. Then submit a timeout for a successful or failed job,
+   or executor failure for a timed-out job. For cancellation, cancel the
+   running pipeline and then submit executor failure.
 5. Download the completed log and query the final job status.
 
 | Variant | Final job |
 | --- | --- |
 | Exit code 0, required archive published | Success |
 | Nonzero exit code, `EXECUTOR_FAILED` | Failed |
-| Exit code 0, `ARTIFACT_ERROR` (definitive upload failure) | Failed |
+| Report `(Failed, 0, ARTIFACT_ERROR)` without publishing | Failed |
 | Runner-reported timeout before deadline | TimedOut |
 | Cancel the pipeline before reporting a result | Cancelled |
 
@@ -307,12 +350,14 @@ is made about internal dependency evaluation calls.
 ### Procedure
 
 1. Create independent jobs A, B and C, and a job D that depends on B.
-   Use distinct runner tags to control which jobs can be claimed.
-2. Complete A successfully, claim B without reporting a result, and leave
-   C queued and D pending.
-3. Cancel the pipeline, attempt another claim and submit a late result for B.
+   Give each job its name as its only tag. Register runners tagged
+   `[A]`, `[B]` and `[A, B, C, D]` respectively.
+2. Claim A and B with their respective single-tag runners, completing A
+   successfully before claiming B. Verify B is running, C queued and D pending.
+3. Cancel the pipeline, claim with the all-tags runner and submit late
+   success for B. Expect 204 and 409 respectively, then re-read B.
 4. Repeat steps 1–3 with A failing instead of succeeding.
-5. Cancel a fresh queued pipeline before its first claim.
+5. Repeat step 1 in isolation and cancel once queued, before any claim.
 
 ### Expected results
 
@@ -332,21 +377,24 @@ This checks recorded cancellation, not termination of running commands.
 
 ### Preconditions
 
-Use distinct tags for the two pipelines so that claims for the second
-pipeline cannot select jobs from the first.
+Give the first pipeline one job tagged `[default]`. Use the VAL-008
+job graph, tags and runners for the second. For each submission, capture the original
+hook request interval at the HTTP boundary and record its pipeline ID.
 
 ### Procedure
 
-1. Configure a default pipeline timeout (e.g. 120 seconds). Submit a pipeline
-   without an override and verify its returned deadline falls between request start + 120 seconds
-   and response receipt + 120 seconds (accounting for timestamp precision).
+1. Set `PIPELINE_TIMEOUT=120` before startup. Submit the first pipeline
+   without an override and check its deadline against the 120 s request
+   interval calculation.
 2. Submit a second pipeline with a shorter explicit top-level timeout
-   (e.g. 15 seconds). Use jobs A, B, C and D as in VAL-008, with job
-   timeouts longer than the pipeline timeout. Finish A, claim B, leave C
-   queued and D pending.
+   (`timeout: 15`). Wait for it to queue and check its deadline against
+   its own 15 s request interval calculation. Verify the first deadline
+   is unchanged. Follow VAL-008 step 2 for the second pipeline using
+   default job timeouts and a successful A.
 3. Verify B's returned deadline equals the pipeline deadline. Do not submit a
    result for B or request another claim until expiry.
-4. Poll pipeline and job status after the deadline and then try a claim.
+4. At the deadline, poll for the expected pipeline and job states within
+   the recorded tolerance. Claim with the all-tags runner and expect 204.
 
 ### Expected results
 
@@ -367,8 +415,9 @@ Deadline persistence across restarts is deferred.
 ### Preconditions
 
 Keep the real runner stopped until both pipelines have queued. The prebuilt
-image must contain the marker file `/ci-validation-image` in addition to Git
-and a POSIX shell. Substitute its name for `ci-validation:local` below.
+image must contain Git, a POSIX shell, `cat` and the marker file
+`/ci-validation-image`. Record its image ID and use the same local image
+for both pipelines. Substitute its name for `ci-validation:local` below.
 
 ### Procedure
 
@@ -406,8 +455,10 @@ and a POSIX shell. Substitute its name for `ci-validation:local` below.
 3. Submit a second push notification explicitly for A while the branch
    points at B. Verify a separate pipeline with the same configuration.
 4. Start the real runner and wait for both pipelines to finish.
-5. Download the build archives and test logs by job ID. Inspect the runner's
-   owned Docker containers and job directories after it becomes idle.
+5. For each pipeline, download its build archive and test log by job ID.
+   Verify the archived `payload.txt` bytes are `hello\nworld\n` (LF endings).
+   Wait for the runner’s `current_jobs` list to be empty, then poll
+   for removal of all four jobs' containers and workspaces.
 
 ### Expected results
 
