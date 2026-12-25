@@ -28,6 +28,8 @@ for hours, `d` for days, `w` for weeks, `m` for month, `y` for years. This
 apply to artifacts.expire_in fields. An invalid syntacx is treated as error.
 - Path must be valid UNIX path, otherwise it is treated as error.
 - Duplicate dependency in `needs` list must generate an error.
+- Images must have **git** to clone repository and a valid POSIX shell, 
+otherwise it will fail at runtime.
 
 The commands list is executed in the same POSIX shell, with `set -e` enabled. 
 So if a command file, subsequent commands are not executed.
