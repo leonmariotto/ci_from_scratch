@@ -315,9 +315,10 @@ components:
 
     Dependency:
       type: object
-      required: [job_id, artifacts_required]
+      required: [job_id, name, artifacts_required]
       properties:
         job_id: { type: integer }
+        name: { type: string, pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$", description: Producer job name as declared in .ci.yml }
         artifacts_required: { type: boolean }
 
     JobResult:

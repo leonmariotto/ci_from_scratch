@@ -399,3 +399,6 @@ classDiagram
 The API reference defines [ArtifactSpec](orchestrator-openapi.md#artifactspec),
 [JobSpecification](orchestrator-openapi.md#jobspecification) and
 [RunnerSummary](orchestrator-openapi.md#runnersummary).
+
+When building a `JobSpecification`, the orchestrator includes each direct
+dependency’s job ID and exact name from `.ci.yml` in `dependencies`.

@@ -139,7 +139,7 @@ execution.
 - **SWE-036** The software shall make published execution logs downloadable 
 for seven days after publication and deny subsequent downloads.
 - **SWE-043** The software shall expose only direct prerequisites' artifacts
-  as job inputs, in separate read-only directories keyed by producer job ID
+  as job inputs, in separate read-only directories keyed by producer job name
   so that identical relative paths cannot overwrite one another.
 - **SWE-044** If a required input archive cannot be downloaded after retries,
   validated or extracted, the runner shall report an error without starting the 

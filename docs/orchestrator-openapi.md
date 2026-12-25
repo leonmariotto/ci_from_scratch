@@ -266,6 +266,7 @@ Get runner information
 | Field | Type | Required | Details |
 | --- | --- | --- | --- |
 | `job_id` | `integer` | Yes |  |
+| `name` | `string` | Yes | Producer job name as declared in .ci.yml |
 | `artifacts_required` | `boolean` | Yes |  |
 
 ### JobResult

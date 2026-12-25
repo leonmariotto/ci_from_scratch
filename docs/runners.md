@@ -106,11 +106,14 @@ job has no dependencies or declared outputs.
 └── outputs/      Files selected for publication by the current job
 ```
 
-For each entry in `specification.dependencies` with `artifacts_required` set
-to `true`, the runner downloads and validates the archive, then extracts it
-under `artifacts/<producer_job_id>/` before starting execution. For example,
-if job 57 depends on job 42, which exported `build/app`, the runner creates
-`/data/jobs/57/artifacts/42/build/app`. The backend makes these inputs
+For each dependency with `artifacts_required: true`, the runner validates
+`dependency.name` against the [job naming rules](pipeline-schema.md) before
+using it as a directory name. Invalid names cause `DEPENDENCY_ERROR`. The
+runner downloads the archive by `dependency.job_id`, validates it and extracts
+it under `artifacts/<producer_job_name>/` before execution. Other dependencies
+get no directory. For example, if job 57 depends on job 42 named `build-linux`
+which exported `build/app`, the runner creates
+`/data/jobs/57/artifacts/build-linux/build/app`. The backend makes these inputs
 available in the execution environment and collects the files listed in
 `specification.artifacts.paths` into `outputs/` when artifacts are declared.
 
@@ -347,7 +350,7 @@ flowchart TD
     Select --> Needs{Dependency artifacts required?}
     Needs -->|Yes| Download["GET /jobs/{id}/artifacts for each producer"]
     Download -->|Download failed| Fail
-    Download --> Extract[Validate and extract dependency archives]
+    Download --> Extract[Validate archives and extract by producer name]
     Extract -->|Failure| Fail
     Extract -->|Inputs ready| Start
     Needs -->|No| Start["backend.start(specification)"]

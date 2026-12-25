@@ -17,6 +17,7 @@ now (v1) only `push` is a valid trigger name.
 The following rules apply:
 - Unknow fields are treated as error.
 - Duplicate job names, and duplicates YAML keys are treated as error.
+- Job names are case-sensitive and must match `^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`.
 - Empty command list is valid, it should produce a job, the runner should setup 
 and cleanup the execution environment as usual.
 - Timeout must be positive number, otherwise it is treated as error.
@@ -67,7 +68,7 @@ jobs:
     timeout: 600
 
     commands:
-      - run_tests.sh build/bin.elf
+      - run_tests.sh "$CI_ARTIFACTS_DIR/build/build/bin.elf"
 ```
 
 | Key                  | Type                | Mandatory | Default   | Description                                              |
@@ -85,6 +86,7 @@ jobs:
 | artifacts.paths      | List[String]        | Y         |           | Paths to files or directories collected as artifacts.    |
 | artifacts.expire_in  | String              | N         | 7d        | Duration after which collected artifacts are deleted.    |
 
-Only direct parent artifacts are accessible to a job. Glob pattern for 
-artifact is not supported for now.
+Only direct parent artifacts are accessible to a job. Each file is available
+read-only at `$CI_ARTIFACTS_DIR/<job_name>/<relative_path>`, using the exact
+parent name from `needs` and the original relative path. Globs are unsupported.
 
