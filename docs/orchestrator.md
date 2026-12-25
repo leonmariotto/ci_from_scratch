@@ -13,6 +13,7 @@ network to resolv `orchestrator.ci.internal`:
       - orchestrator-data:/data
     environment:
       PIPELINE_TIMEOUT: "${PIPELINE_TIMEOUT:-10800}"
+      ARTIFACTS_MAX_SIZE: "${ARTIFACTS_MAX_SIZE:-268435456}"
       GIT_SERVER_URL: http://git.ci.internal:8080
     networks:
       ci:
@@ -31,6 +32,10 @@ through the [orchestrator HTTP API](orchestrator-openapi.md).
 | `/data/orchestrator.db` | Pipeline and job state, dependencies, runner records, log chunks, published log and artifact metadata |
 | `/data/artifacts/<pipeline_id>/<job_id>/artifacts.tar.gz` | Published job archive |
 | `/data/logs/<pipeline_id>/<job_id>.logs` | Completed job log |
+
+Archive must respects the following rules:
+- must not exceed ARTIFACTS_MAX_SIZE (default to 256MB).
+- no absolute path or path escaping the extraction directory.
 
 ### SQLite schema
 
