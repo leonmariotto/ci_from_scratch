@@ -199,7 +199,8 @@ stateDiagram-v2
     [*] --> Pending
     Pending --> Cancelled: Pipeline cancelled
     Pending --> Queued: Dependencies satisfied
-    Pending --> Skipped: Dependency failed, timed out, was cancelled or skipped
+    Pending --> Skipped: Unsuccessfull prerequisit
+    Pending --> Skipped: Trigger excluded
     Queued --> Cancelled: Pipeline cancelled
     Queued --> Running: Runner receives job ID and deadline
     Running --> Cancelled: Pipeline cancelled
