@@ -237,7 +237,6 @@ Get runner information
 | Field | Type | Required | Details |
 | --- | --- | --- | --- |
 | `runner_id` | `integer` | Yes |  |
-| `tags` | array of `string` | Yes |  |
 
 ### JobSpecification
 

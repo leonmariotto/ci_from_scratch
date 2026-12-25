@@ -284,7 +284,6 @@ components:
       required: [runner_id, tags]
       properties:
         runner_id: { type: integer }
-        tags: { type: array, items: { type: string } }
 
     JobSpecification:
       type: object
