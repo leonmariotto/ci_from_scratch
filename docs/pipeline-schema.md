@@ -11,8 +11,11 @@ launched.
 
 A missing `.ci.yml` just don't generate a pipeline, but it gives no error.
 
-`triggers` list is strict, only listed events source can trigger the job. For 
-now (v1) only `push` is a valid trigger name.
+Each job requires a `triggers` list. Only `push` is a valid event name
+in v1. An empty list (`triggers: []`) is valid and always skips the job.
+Skip its direct and indirect dependents as well. If every job is skipped,
+the pipeline ends in `Failed` without a validation error (SWE-018).
+Missing, null or non-list values and unknown event names fail validation.
 
 The following rules apply:
 - Unknow fields are treated as error.
@@ -20,16 +23,26 @@ The following rules apply:
 - Job names are case-sensitive and must match `^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`.
 - Empty command list is valid, it should produce a job, the runner should setup 
 and cleanup the execution environment as usual.
-- Pipeline and job timeouts must be positive integers in seconds.
+- Pipeline and job timeouts must be positive YAML integers in seconds.
+  Reject quoted numbers, unit suffixes, floats and booleans.
 - Optional top-level `timeout` overrides the orchestrator's `PIPELINE_TIMEOUT`
   (default 10800). It includes validation, queueing and execution. Each
   job's own timeout starts at claim and cannot extend the pipeline deadline.
 - Environment variable must be a list of string of the form `ID[=VAL]` 
 without space, otherwise, it is treated as error.
-- Duration syntax support an integer followed by the following identifier : `h` 
-for hours, `d` for days, `w` for weeks, `m` for month, `y` for years. When 
-identifier is missing the value is in seconds. This apply to
-artifacts.expire_in and timeouts fields. An invalid syntax is treated as error. 
+- Only `artifacts.expire_in` accepts duration strings. Use decimal digits
+  followed by at most one suffix. Reject invalid syntax. Durations use
+  fixed units, independent of the calendar.
+
+  | Suffix | Unit | Seconds |
+  | --- | --- | ---: |
+  | none | second | 1 |
+  | `h` | hour | 3600 |
+  | `d` | day | 86400 |
+  | `w` | week | 604800 |
+  | `m` | 30 days | 2592000 |
+  | `y` | 365 days | 31536000 |
+
 - Path must be valid UNIX path, otherwise it is treated as error.
 - Duplicate dependency in `needs` list must generate an error.
 - Images must have **git** to clone repository and a valid POSIX shell, 
@@ -46,7 +59,7 @@ rejected.
 
 ```
 # Sample
-timeout: 3h
+timeout: 10800
 
 jobs:
   build:
@@ -85,7 +98,7 @@ jobs:
 | image                | String              | Y         |           | Container image used to execute the job.                 |
 | triggers             | List[String]        | Y         |           | Trigger kinds for which the job is executed.             |
 | needs                | List[String]        | N         | []        | Jobs that must complete successfully before execution.   |
-| timeout              | Integer             | N         | 600s      | Maximum job execution duration, in seconds.              |
+| timeout              | Integer             | N         | 600       | Maximum job execution duration, in seconds.              |
 | tags                 | List[String]        | N         | []        | Tags required on a runner to execute the job.            |
 | env                  | List[String]        | N         | []        | Environment variables defined as KEY=VALUE pairs.        |
 | commands             | List[String]        | Y         |           | Ordered list of shell commands to execute.               |
