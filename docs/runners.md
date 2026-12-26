@@ -325,8 +325,13 @@ used by those commands.
 After the job stops, `collect_outputs()` copies declared paths from
 `job_dir.workspace` to `job_dir.outputs`, preserving their relative paths.
 
-Use the image's configured user, the network selected by `RUNNER_NETWORK`
-and default CPU, memory and disk limits.
+**Current limitation.** DockerBackend supports only jobs running as root
+(UID 0). Set the container user to UID 0 even if the image specifies a
+different `USER`. The runner prepares the workspace as root, so a non-root
+job may be unable to create or modify files even on a read-write mount.
+
+Use the network selected by `RUNNER_NETWORK` and default CPU, memory and
+disk limits.
 
 ## HTTP retry policy
 
