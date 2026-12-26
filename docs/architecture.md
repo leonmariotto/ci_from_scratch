@@ -17,6 +17,10 @@ flowchart LR
     UI[Dashboard] --> O
 ```
 
+The [runner](runners.md) fetches each assigned commit and populates the
+job's `workspace/` before starting the container. The container can use a
+separate network because the runner handles all Git and orchestrator traffic.
+
 Each service owns its volume. See [Git server storage](git-server.md#storage),
 [orchestrator storage](orchestrator.md#storage) and [runner storage](runners.md#storage)
 for the data each service keeps across restarts. The dashboard reads from the

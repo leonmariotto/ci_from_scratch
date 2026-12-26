@@ -42,7 +42,7 @@ or the deferred coverage section and track execution results separately.
   actual API, claim jobs and submit results, logs and artifacts from the test.
   These tests validate orchestration, not execution by the runner.
 - For end-to-end tests, start the real Docker runner using a prebuilt local
-  test image containing Git and a POSIX shell.
+  job image with a POSIX-compatible shell.
 - Use the actual [Git API](git-server-openapi.md) and
   [orchestrator API](orchestrator-openapi.md). Create real Git commits with
   configurations following [pipeline-schema.md](pipeline-schema.md).
@@ -428,16 +428,18 @@ Deadline persistence across restarts is deferred.
 
 ## VAL-010 — Real runner: revision, execution and artifact transfer
 
-**Requirements:** SWE-003, SWE-010, SWE-013, SWE-027, SWE-032, SWE-035, SWE-043
+**Requirements:** SWE-003, SWE-010, SWE-013, SWE-027, SWE-032, SWE-035, SWE-043, SWE-057
 
 **Test type:** End-to-end
 
 ### Preconditions
 
 Keep the real runner stopped until both pipelines have queued. The prebuilt
-image must contain Git, a POSIX shell, `cat` and the marker file
+job image must omit Git and contain a POSIX shell, `cat` and the marker file
 `/ci-validation-image`. Record its image ID and use the same local image
 for both pipelines. Substitute its name for `ci-validation:local` below.
+Set `RUNNER_NETWORK=none` for the job containers. Keep the runner connected
+to Git and the orchestrator.
 
 ### Procedure
 
@@ -452,6 +454,8 @@ for both pipelines. Substitute its name for `ci-validation:local` below.
        env: ["VALUE=hello"]
        commands:
          - test -f /ci-validation-image
+         - if command -v git; then exit 1; fi
+         - test ! -e .git
          - test "$(cat revision.txt)" = A
          - test ! -e payload.txt
          - echo "$VALUE" > payload.txt
@@ -482,6 +486,7 @@ for both pipelines. Substitute its name for `ci-validation:local` below.
 
 ### Expected results
 
+Both pipelines run without Git or network access in the job containers.
 Both builds use A's image, environment, ordered commands and
 source, and each dependent job starts in a fresh checkout of A and reads the
 expected artifact from its own producer's directory. The test log contains
@@ -568,3 +573,34 @@ pipeline timeout of 3600 seconds. Register a compatible test runner.
   and both edges. Each claim returns 204.
 - The delayed request returns 201 with a `TimedOut` pipeline and all three
   jobs `Cancelled` with `error = pipeline_timeout`. A claim returns 204.
+
+## VAL-013 — Runner checkout failure and timeout
+
+**Requirements:** SWE-012, SWE-032, SWE-057
+
+**Test type:** End-to-end
+
+### Preconditions
+
+Use the real runner and the local job image from VAL-010. Control Git
+traffic from the runner independently of the orchestrator. Record Docker
+container creation events and the runner's result requests.
+
+### Procedure
+
+1. With the runner stopped, push a single job that prints `started`.
+   Wait until the job is queued.
+2. In the failure variant, reject the runner's Git fetch. In the timeout
+   variant, stall the fetch until the assigned deadline using a short job
+   timeout. Keep orchestrator communication available in both variants.
+3. Start the runner, observe the fetch, then check the terminal job status,
+   result requests, Docker events and cleanup of the job directory.
+
+### Expected results
+
+- Neither variant creates a job container or runs the command. The runner
+  stops the fetch and removes the job directory, including any partial files.
+- On fetch failure the runner reports `Failed` with `SOURCE_FETCH_ERROR` and a
+  null exit code. The orchestrator records the failure.
+- At deadline expiry the job becomes `TimedOut`. The runner releases its
+  execution slot without waiting for Git to respond.

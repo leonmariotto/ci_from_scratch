@@ -53,11 +53,18 @@ propagated to runner, whose treat the job as failed.
 
 ## Docker outside of Docker
 
-Use a DooD architecture for runner (Docker outside of Docker), this allow 
-a reproducible environment without having nested virtualization. We only need 
-to expose the host's Docker daemon's UNIX socket to the runner container : 
-`/var/run/docker.sock`, the docker network parameter should be passed via 
-environment.
+**Invariant:** The runner prepares all execution inputs. The execution
+environment runs job commands without requiring access to the CI
+infrastructure.
+
+The runner uses Git to fetch source and the host Docker daemon to start
+jobs. Install Git in the runner image. Mount `/var/run/docker.sock` only
+in the runner container.
+
+The runner joins the Compose `ci` network to reach Git and the orchestrator.
+`RUNNER_NETWORK` selects the job container's network independently. The
+example uses `none` for jobs that need no network. Operators can select a
+different network for commands that need connectivity.
 
 Set `RUNNER_VOLUME` to the Docker volume name used by Compose so the backend
 can request [volume subdirectory mounts](https://docs.docker.com/engine/storage/volumes/#mount-a-volume-subdirectory).
@@ -76,7 +83,7 @@ services:
       RUNNER_CONCURRENCY: "${RUNNER_CONCURRENCY:-4}"
       RUNNER_VOLUME: ci-runner-1-data
       RUNNER_EXECUTOR: docker
-      RUNNER_NETWORK: ci
+      RUNNER_NETWORK: "none"
       DOCKER_HOST: unix:///var/run/docker.sock
     volumes:
       - runner-data:/data
@@ -106,6 +113,13 @@ job has no dependencies or declared outputs.
 ├── workspace/    Repository checkout and working files
 └── outputs/      Files selected for publication by the current job
 ```
+
+The runner fetches the repository from `specification.repository.url` and
+populates the fresh `workspace/` with the files from the exact commit SHA
+in `specification.repository.commit`. A later branch update must never
+change those files. Keep Git metadata and checkout credentials outside
+the mounted workspace. The job starts with the repository root as its
+working directory.
 
 For each dependency with `artifacts_required: true`, the runner validates
 `dependency.name` against the [job naming rules](pipeline-schema.md) before
@@ -159,7 +173,7 @@ class ExecutionBackend(ABC):
 
     @abstractmethod
     def start(self, specification: JobSpecification) -> None:
-        """Prepare the job and start its execution."""
+        """Start execution with the workspace and inputs prepared by the runner."""
 
     @abstractmethod
     def stream_logs(self):
@@ -213,6 +227,7 @@ Set `failure_reason` to one of these strings for `Failed` and null otherwise.
 | `EXECUTOR_FAILED` | Executor exited with a non-zero code. |
 | `INTERNAL_ERROR` | Unexpected runner error. |
 | `BACKEND_ERROR` | Invalid job specification or backend startup or execution failure. |
+| `SOURCE_FETCH_ERROR` | Repository fetch or checkout of the assigned commit failed. |
 | `DEPENDENCY_ERROR` | Dependency download, validation or extraction failed. |
 | `ARTIFACT_ERROR` | Output collection or required archive upload failed. |
 
@@ -229,8 +244,14 @@ failure.
 
 ### Job preparation and execution
 
-The runner agent selects an execution backend and passes it the
-backend-independent `JobSpecification`, which already includes the image.
+Before calling `backend.start()`, the runner agent populates `workspace/`
+and prepares dependency artifacts. Both steps count against the job
+deadline. If fetching or checking out the requested commit fails, skip
+execution and output collection, report `Failed` with `SOURCE_FETCH_ERROR` and
+a null exit code, then clean up the job directory. At deadline expiry,
+stop preparation and follow the normal timeout and cleanup rules.
+
+The runner passes the `JobSpecification`, including the image, to the backend.
 The backend is a component of the runner. Its `start()` method parses the
 specification, generates a POSIX shell script (`job.sh`), provisions the
 execution environment, transfers the script and starts it there.
@@ -250,8 +271,10 @@ sequenceDiagram
 
     R->>O: POST /jobs/claim
     O-->>R: JobSpecification
-    R->>R: Create job directories and prepare dependency artifacts
+    R->>R: Create fresh job directories
     R->>B: Construct backend with JobDirectory
+    R->>R: Fetch repository and populate workspace/ at the specified SHA
+    R->>R: Prepare dependency artifacts
     R->>B: start(specification)
     B->>B: Parse specification and generate job.sh
     B->>E: Provision execution environment
@@ -277,14 +300,17 @@ Use Docker's `volume-subpath` and `volume-nocopy` options for both mounts.
 Keep the Docker socket and the full runner volume private to the runner.
 
 Set the job's working directory to `job_dir.workspace` and expose
-`job_dir.artifacts` as `CI_ARTIFACTS_DIR`. Run the generated `job.sh` from
-outside the checkout so it can clone into the empty working directory,
-check out the specified commit and execute the commands there. After the
-job stops, `collect_outputs()` copies declared paths from `job_dir.workspace`
-to `job_dir.outputs`, preserving their relative paths.
+`job_dir.artifacts` as `CI_ARTIFACTS_DIR`. Place the generated `job.sh`
+outside the checkout and invoke it with the image's POSIX-compatible
+shell from the populated workspace. The script runs the configured commands.
+It performs no repository setup. The image only needs the shell and tools
+used by those commands.
 
-Use the image's configured user, an isolated network and default CPU, memory
-and disk limits.
+After the job stops, `collect_outputs()` copies declared paths from
+`job_dir.workspace` to `job_dir.outputs`, preserving their relative paths.
+
+Use the image's configured user, the network selected by `RUNNER_NETWORK`
+and default CPU, memory and disk limits.
 
 ## HTTP retry policy
 
@@ -361,7 +387,10 @@ flowchart TD
     Claim -->|Request failed| Wait
     Wait --> Claim
     Claim -->|200 Job assigned| Select[Create job directories and a backend for this job]
-    Select --> Needs{Dependency artifacts required?}
+    Select --> Checkout[Runner fetches repository and populates workspace/ at the requested SHA]
+    Checkout -->|Failure| Fail
+    Checkout -->|Deadline reached| Cleanup
+    Checkout -->|Success| Needs{Dependency artifacts required?}
     Needs -->|Yes| Download["GET /jobs/{id}/artifacts for each producer"]
     Download -->|Download failed| Fail
     Download --> Extract[Validate archives and extract by producer name]
@@ -373,10 +402,7 @@ flowchart TD
     Start -->|Transfer and launch job.sh| Script
 
     subgraph Executor[Job Executor]
-        Script[Execute job.sh] --> Checkout[Clone repository and check out the specified commit]
-        Checkout -->|Success| Run[Execute job commands]
-        Run --> Exit[Exit with status and leave outputs for collection]
-        Checkout -->|Checkout failed| Exit
+        Script[Run job.sh in the prepared workspace] --> Exit[Exit with status and leave outputs for collection]
     end
 
     Monitor -->|Chunk delivery failed| Drop[Warn and discard chunk] --> Poll

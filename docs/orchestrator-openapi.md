@@ -236,7 +236,7 @@ Get runner information
 | `ref` | `string` | Yes |  |
 | `name` | `string` | Yes |  |
 | `status` | `string` | Yes | Allowed: `Pending`, `Queued`, `Running`, `Success`, `Failed`, `TimedOut`, `Skipped`, `Cancelled` |
-| `failure_reason` | `string` or `null` | No | [Failure reason](runners.md#failure-reasons) required for Failed and null otherwise. Allowed: `EXECUTOR_FAILED`, `INTERNAL_ERROR`, `BACKEND_ERROR`, `DEPENDENCY_ERROR`, `ARTIFACT_ERROR`, `null` |
+| `failure_reason` | `string` or `null` | No | [Failure reason](runners.md#failure-reasons) required for Failed and null otherwise. Allowed: `EXECUTOR_FAILED`, `INTERNAL_ERROR`, `BACKEND_ERROR`, `SOURCE_FETCH_ERROR`, `DEPENDENCY_ERROR`, `ARTIFACT_ERROR`, `null` |
 | `exit_code` | `integer` or `null` | No | Executor exit code when available |
 | `runner` | [RunnerSummary](#runnersummary) | No |  |
 
@@ -287,6 +287,7 @@ An omitted failure reason or exit code counts as null.
 | `Failed` | `EXECUTOR_FAILED` | Nonzero |
 | `Failed` | `INTERNAL_ERROR` | Any or null |
 | `Failed` | `BACKEND_ERROR` | Any or null |
+| `Failed` | `SOURCE_FETCH_ERROR` | null |
 | `Failed` | `DEPENDENCY_ERROR` | null |
 | `Failed` | `ARTIFACT_ERROR` | Any or null |
 | `TimedOut` | null | Any or null |
@@ -296,7 +297,7 @@ An omitted failure reason or exit code counts as null.
 | `runner_id` | `integer` | Yes | Registered ID of the assigned runner |
 | `job_id` | `integer` | Yes | Must match the path ID |
 | `outcome` | `string` | Yes | Allowed: `Success`, `Failed`, `TimedOut` |
-| `failure_reason` | `string` or `null` | No | [Failure reason](runners.md#failure-reasons) required for Failed and null otherwise. Allowed: `EXECUTOR_FAILED`, `INTERNAL_ERROR`, `BACKEND_ERROR`, `DEPENDENCY_ERROR`, `ARTIFACT_ERROR`, `null` |
+| `failure_reason` | `string` or `null` | No | [Failure reason](runners.md#failure-reasons) required for Failed and null otherwise. Allowed: `EXECUTOR_FAILED`, `INTERNAL_ERROR`, `BACKEND_ERROR`, `SOURCE_FETCH_ERROR`, `DEPENDENCY_ERROR`, `ARTIFACT_ERROR`, `null` |
 | `exit_code` | `integer` or `null` | No | Executor exit code when available |
 | `error` | `string` or `null` | No |  |
 

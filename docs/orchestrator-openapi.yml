@@ -292,7 +292,7 @@ components:
         failure_reason:
           type: [string, 'null']
           description: "[Failure reason](runners.md#failure-reasons) required for Failed and null otherwise."
-          enum: [EXECUTOR_FAILED, INTERNAL_ERROR, BACKEND_ERROR, DEPENDENCY_ERROR, ARTIFACT_ERROR, null]
+          enum: [EXECUTOR_FAILED, INTERNAL_ERROR, BACKEND_ERROR, SOURCE_FETCH_ERROR, DEPENDENCY_ERROR, ARTIFACT_ERROR, null]
         exit_code: { type: [integer, 'null'], description: Executor exit code when available }
         runner: { $ref: '#/components/schemas/RunnerSummary' }
 
@@ -348,6 +348,7 @@ components:
         | `Failed` | `EXECUTOR_FAILED` | Nonzero |
         | `Failed` | `INTERNAL_ERROR` | Any or null |
         | `Failed` | `BACKEND_ERROR` | Any or null |
+        | `Failed` | `SOURCE_FETCH_ERROR` | null |
         | `Failed` | `DEPENDENCY_ERROR` | null |
         | `Failed` | `ARTIFACT_ERROR` | Any or null |
         | `TimedOut` | null | Any or null |
@@ -369,7 +370,7 @@ components:
         - required: [failure_reason]
           properties:
             outcome: { const: Failed }
-            failure_reason: { const: DEPENDENCY_ERROR }
+            failure_reason: { enum: [SOURCE_FETCH_ERROR, DEPENDENCY_ERROR] }
             exit_code: { type: 'null' }
         - properties:
             outcome: { const: TimedOut }
@@ -383,7 +384,7 @@ components:
         failure_reason:
           type: [string, 'null']
           description: "[Failure reason](runners.md#failure-reasons) required for Failed and null otherwise."
-          enum: [EXECUTOR_FAILED, INTERNAL_ERROR, BACKEND_ERROR, DEPENDENCY_ERROR, ARTIFACT_ERROR, null]
+          enum: [EXECUTOR_FAILED, INTERNAL_ERROR, BACKEND_ERROR, SOURCE_FETCH_ERROR, DEPENDENCY_ERROR, ARTIFACT_ERROR, null]
         exit_code: { type: [integer, 'null'], description: Executor exit code when available }
         error: { type: [string, 'null'] }
 

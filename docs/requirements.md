@@ -156,6 +156,12 @@ until they exit or reach their deadline.
 
 ## Runner management
 
+- **SWE-057** The runner shall fetch the repository and populate a fresh
+  job workspace with the assigned commit before starting execution. Job
+  setup shall not require access to CI services from the execution environment. 
+  If fetching or checking out the assigned commit fails before the deadline, 
+  the runner shall skip execution and report `Failed` with `SOURCE_FETCH_ERROR`
+  and a null exit code.
 - **SWE-028** The software shall reject job claims from unregistered runners.
 - **SWE-030** The software shall allow independent ready jobs to execute
   concurrently, up to the configured runner execution capacity.

@@ -375,7 +375,8 @@ sequenceDiagram
         O->>O: Expire unseen job at original deadline
     else Assignment received
         O-->>R: Job specification
-        R->>R: Init backend, forward job specification
+        R->>R: Fetch the assigned commit into workspace/ and prepare inputs
+        R->>R: Start backend with prepared workspace and job specification
         R->>O: POST /jobs/{id}/logs
         O-->>R: Logs received
         opt Job produces artifacts

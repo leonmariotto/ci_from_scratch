@@ -45,11 +45,12 @@ without space, otherwise, it is treated as error.
 
 - Path must be valid UNIX path, otherwise it is treated as error.
 - Duplicate dependency in `needs` list must generate an error.
-- Images must have **git** to clone repository and a valid POSIX shell, 
-otherwise it will fail at runtime.
+- Job images must provide a POSIX-compatible shell to run `job.sh` and
+  any tools the configured commands use. The runner prepares the repository
+  in [the job workspace](runners.md#job-artifacts), so checkout requires
+  no Git installation in the job image.
 
-The commands list is executed in the same POSIX shell, with `set -e` enabled. 
-So if a command file, subsequent commands are not executed.
+The commands run in order in the same shell with `set -e` enabled.
 
 The .ci.yml fetch is done just after the pipeline trigger. Orchestrator must 
 fetch it using Git-based retrieval over HTTP.
