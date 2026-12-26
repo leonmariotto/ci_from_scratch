@@ -21,12 +21,17 @@ paths:
         '200':
           description: No .ci.yml at this commit. No pipeline created.
         '201':
-          description: Pipeline created.
+          description: >-
+            Pipeline committed atomically with its jobs and dependencies.
+            Invalid configurations return a failed pipeline with a validation
+            error and no jobs.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PipelineStatus' }
         '404':
           description: Repository or commit does not exist.
+        '500':
+          description: Pipeline creation rolled back. No pipeline created.
         '502':
           description: Upstream Git retrieval failed, including connection or server errors.
         '504':
@@ -265,7 +270,7 @@ components:
         ref: { type: string }
         status:
           type: string
-          enum: [Created, Validating, Queued, Running, Cancelling, Failed, Cancelled, TimedOut, Success]
+          enum: [Queued, Running, Cancelling, Failed, Cancelled, TimedOut, Success]
         deadline: { type: integer, format: int64, description: Pipeline deadline in Unix seconds }
         validation_error: { type: [string, 'null'] }
         jobs:

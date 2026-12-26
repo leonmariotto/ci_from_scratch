@@ -111,7 +111,7 @@ or the deferred coverage section and track execution results separately.
 
 ## VAL-002 — Pipeline creation and status
 
-**Requirements:** SWE-001, SWE-016, SWE-024, SWE-052
+**Requirements:** SWE-001, SWE-016, SWE-024, SWE-052, SWE-056
 
 **Test type:** API
 
@@ -122,7 +122,7 @@ or the deferred coverage section and track execution results separately.
    the same branch and observe its pipeline.
 3. Replay the second notification twice via `POST /pipelines` with the
    same repository URL, commit SHA, ref and `trigger_kind: push`. Record
-   both responses and wait for both pipelines to queue.
+   both responses before allowing any claims.
 4. For each source failure below, start fresh and record the pipeline ID
    set. Submit one `POST /pipelines` using a controlled Git HTTP source.
    Keep the ref and SHA valid except for the specified missing revision.
@@ -143,7 +143,8 @@ or the deferred coverage section and track execution results separately.
   ref and resulting commit SHA, without a manually issued trigger.
 - Pipeline status and job list expose both names and their current states.
   Before any claim, the jobs are queued.
-- Both explicit notifications return 201. All four pipeline IDs are
+- Both explicit notifications return 201 with a `Queued` pipeline and
+  both jobs already queued. All four pipeline IDs are
   distinct and their job ID sets are pairwise disjoint.
 - Each failed lookup returns the listed status with an empty body and
   leaves the pipeline ID set unchanged. VAL-001 covers a successful lookup
@@ -151,7 +152,7 @@ or the deferred coverage section and track execution results separately.
 
 ## VAL-003 — Invalid pipeline configuration (parameterized)
 
-**Requirements:** SWE-004, SWE-040, SWE-053
+**Requirements:** SWE-004, SWE-040, SWE-053, SWE-056
 
 **Test type:** API
 
@@ -162,7 +163,7 @@ or the deferred coverage section and track execution results separately.
    job B with the same defaults.
 2. Apply only the indicated mutation and push the invalid configuration.
    Write duplicate keys directly in the YAML text to preserve both entries.
-3. Wait for the pipeline to fail, inspect its jobs and attempt one claim
+3. Inspect the first pipeline status and its jobs and attempt one claim
    with a registered untagged runner.
 
 | Variant | Invalid configuration |
@@ -187,8 +188,8 @@ or the deferred coverage section and track execution results separately.
 
 ### Expected results
 
-For each variant, a pipeline is created with status `Failed`
-and a nonempty validation error. No job is claimable or has been started.
+For each variant, the first visible pipeline has status `Failed`,
+a nonempty validation error and an empty job list. No job is claimable or has been started.
 A registered runner with matching tags receives 204 on its claim.
 
 ## VAL-004 — Runner registration and compatible FIFO claims
@@ -492,7 +493,7 @@ capacity, cleanup following failures, or runner crash recovery.
 
 ## VAL-011 — Empty trigger lists and skipped prerequisites
 
-**Requirements:** SWE-005, SWE-007, SWE-018
+**Requirements:** SWE-005, SWE-007, SWE-018, SWE-056
 
 **Test type:** API
 
@@ -501,15 +502,69 @@ capacity, cleanup following failures, or runner crash recovery.
 1. Push a pipeline with A using `triggers: []`, B needing A and C needing B.
    B and C use `triggers: [push]`. In the mixed variant add independent
    job D with `triggers: [push]`. In the all-skipped variant omit D.
-2. Wait for A, B and C to become `Skipped`. Register an untagged runner.
+2. Check the first visible pipeline and its jobs. Register an untagged runner.
 3. In the mixed variant claim D, verify no other job is claimable and
    submit success for D. In the all-skipped variant attempt one claim.
 4. Read the terminal pipeline status, validation error and job list.
 
 ### Expected results
 
-- Neither variant reports a validation error. A, B and C remain `Skipped`.
+- Neither variant reports a validation error. A, B and C are already
+  `Skipped` at first visibility. The mixed pipeline and D are initially
+  `Queued`. The all-skipped pipeline is immediately `Failed`.
 - With D, the only assignment is D, the next claim returns 204 and
   both D and the pipeline finish in `Success`.
 - Without D, the claim returns 204 and the pipeline finishes in `Failed`
   under the all-skipped rule in SWE-018.
+
+## VAL-012 — Atomic pipeline creation and restart
+
+**Requirements:** SWE-056, SWE-053, SWE-054
+
+**Test type:** Recovery
+
+### Preconditions
+
+Disable real runners and automatic trigger retries. Use a test build with
+creation pause points and a trace of configuration fetches, validation,
+timestamps, commits and scheduler notifications. Seed a commit without
+sending a notification. Use jobs A, B needing A and C needing B with a
+pipeline timeout of 3600 seconds. Register a compatible test runner.
+
+### Procedure
+
+1. Submit one `POST /pipelines`. In separate runs pause after validation,
+   after the pipeline insert, after the first job insert, after the first
+   dependency insert, immediately before commit and immediately after commit
+   before scheduler notification or response.
+2. Issue concurrent list requests at each pause and compatible claims
+   only at pre-commit pauses. Record any
+   responses without waiting for blocked requests. Kill the orchestrator
+   without graceful shutdown. Restart on the same volume with the pause
+   disabled and no trigger replay.
+3. Compare the recovered pipeline, job and dependency rows with the trace
+   and fixture. Check for orphan rows and SQLite foreign key violations.
+   Inspect the API and attempt claims. Complete each assigned job successfully.
+4. Repeat the post-commit crash with an invalid DAG and with all jobs
+   excluded by their triggers.
+5. In a separate run inject a write error on the second dependency insert.
+   Let the request finish and inspect the database before and after restart.
+6. In another run use a valid one-second pipeline timeout. Hold creation
+   until the deadline before the final expiry check, then allow commit.
+
+### Expected results
+
+- No response exposes a partial graph. No job is assigned, scheduler
+  notification sent or 201 returned before commit. No run leaves orphan
+  records or foreign key violations.
+- Every pre-commit crash leaves no pipeline, jobs or dependencies. The
+  write error returns 500 with the same empty state before and after restart.
+- After commit exactly one pipeline survives with the original creation
+  time, deadline, job IDs, queue timestamps and both edges for the valid
+  chain. Recovery performs no additional fetch or validation. A, B and C
+  are claimable in order, each only after its prerequisites succeed.
+- The invalid DAG recovers as `Failed` with a validation error and no jobs.
+  The excluded graph recovers as `Failed` with all three jobs `Skipped`
+  and both edges. Each claim returns 204.
+- The delayed request returns 201 with a `TimedOut` pipeline and all three
+  jobs `Cancelled` with `error = pipeline_timeout`. A claim returns 204.

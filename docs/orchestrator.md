@@ -190,10 +190,12 @@ logs with their rows. Retry publication for terminal jobs with staged chunks
 and no `LOG` row. Report missing files for unexpired rows as unavailable.
 Preserve valid logs and their original expiry times.
 
-Rebuild scheduling state from persisted jobs and dependencies. Expire overdue
-pipelines using persisted deadlines before processing overdue claims, keep 
-other running jobs assigned with their original deadlines, and reevaluate 
-pending jobs and pipeline outcomes. Never requeue a claimed job.
+SQLite rolls back incomplete creation transactions on recovery. Rebuild
+scheduling state from committed jobs and dependencies even if the scheduler
+was never notified. Do not fetch or validate the configuration again.
+Expire overdue pipelines using persisted deadlines before processing overdue
+claims, keep other running jobs assigned with their original deadlines, and
+reevaluate pending jobs and pipeline outcomes. Never requeue a claimed job.
 
 ## Configuration retrieval
 
@@ -202,15 +204,45 @@ Return 404 for a missing repository or commit, 504 for retrieval timeout
 and 502 for other upstream failures, including connection errors and Git
 server errors. A successful lookup of a commit without `.ci.yml` returns
 200. None of these outcomes creates a pipeline. If the file exists, create
-a pipeline and return 201 even if validation fails. Do not retry retrieval
-or schedule background work for a rejected trigger.
+a pipeline and return 201 after commit even if validation fails.
+Do not retry retrieval or schedule background work for a rejected trigger.
+
+## Atomic pipeline creation
+
+After retrieving `.ci.yml`, capture `created_at` before parsing. Validate the
+schema and dependency graph in memory, outside the SQLite write transaction.
+Use a valid top-level `timeout` if present, otherwise `PIPELINE_TIMEOUT`.
+Compute `deadline = created_at + timeout_seconds` once, including time spent
+validating and waiting for the writer lock.
+
+For a valid graph, mark excluded jobs and their descendants `Skipped`.
+Queue eligible jobs with no prerequisites and leave the rest `Pending`.
+Prepare the following initial state, applying the first matching row.
+
+| Condition | Pipeline | Jobs and dependencies |
+|---|---|---|
+| Invalid configuration or DAG | `Failed` with a validation error | None |
+| All jobs skipped | `Failed` without a validation error | Complete graph with every job skipped |
+| Runnable work | `Queued` | Complete graph with initial job states |
+
+In one SQLite transaction, resolve or insert the repository, insert the
+pipeline with its revision, raw configuration, validation result and timing
+data, then insert the jobs and dependency edges. Set `queued_at` for queued
+jobs and `finished_at` for terminal records. Immediately before commit,
+check the deadline again. If the pipeline is still `Queued` and already due,
+apply the pipeline expiry rules in this transaction so it first appears as
+`TimedOut`. Preserve terminal outcomes.
+
+On a write failure, roll back the entire transaction and return 500 if the
+request is still connected. Only after commit may readers see the pipeline,
+the scheduler receive a notification, runners claim work or the trigger
+receive 201. A crash before commit can lose the trigger. A crash after
+commit can lose the response. Each repeated notification creates a distinct
+pipeline even for the same revision.
 
 ## Pipeline timeout
 
 `PIPELINE_TIMEOUT` must be a positive integer in seconds or startup fails.
-At creation, persist the default and `deadline = created_at + timeout_seconds`.
-During validation, apply any valid top-level `timeout` override to both fields
-using the original creation time. Expire immediately if already overdue.
 
 Check deadlines periodically even without runner polls, and within each
 transaction before changing state. At or after the deadline, atomically mark
@@ -374,17 +406,16 @@ branch can continue execution.
 
 ```mermaid
 stateDiagram-v2
+    state Creation <<choice>>
     state Outcome <<choice>>
-    [*] --> Created
-    Created --> TimedOut: Pipeline deadline
-    Validating --> TimedOut: Pipeline deadline
+    [*] --> Creation
+    Creation --> Failed: Invalid configuration or DAG
+    Creation --> Failed: All jobs skipped
+    Creation --> TimedOut: Runnable but already due
+    Creation --> Queued: Runnable before deadline
     Queued --> TimedOut: Pipeline deadline
     Running --> TimedOut: Pipeline deadline
     TimedOut --> [*]
-    Created --> Validating
-    Validating --> Failed: Invalid configuration or DAG
-    Validating --> Queued: Runnable jobs available
-    Validating --> Outcome: All jobs skipped
     Queued --> Running: First job claimed
     Queued --> Cancelling: Cancellation requested
     Running --> Cancelling: Cancellation requested

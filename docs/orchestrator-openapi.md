@@ -17,8 +17,9 @@ Fetch the configuration once before creating a pipeline. A present but invalid c
 | Status | Description | Response body |
 | --- | --- | --- |
 | 200 | No .ci.yml at this commit. No pipeline created. | — |
-| 201 | Pipeline created. | `application/json` · [PipelineStatus](#pipelinestatus) |
+| 201 | Pipeline committed atomically with its jobs and dependencies. Invalid configurations return a failed pipeline with a validation error and no jobs. | `application/json` · [PipelineStatus](#pipelinestatus) |
 | 404 | Repository or commit does not exist. | — |
+| 500 | Pipeline creation rolled back. No pipeline created. | — |
 | 502 | Upstream Git retrieval failed, including connection or server errors. | — |
 | 504 | Git configuration retrieval timed out. | — |
 
@@ -220,7 +221,7 @@ Get runner information
 | `pipeline_id` | `integer` | Yes |  |
 | `repository` | [RepositoryRevision](#repositoryrevision) | Yes |  |
 | `ref` | `string` | Yes |  |
-| `status` | `string` | Yes | Allowed: `Created`, `Validating`, `Queued`, `Running`, `Cancelling`, `Failed`, `Cancelled`, `TimedOut`, `Success` |
+| `status` | `string` | Yes | Allowed: `Queued`, `Running`, `Cancelling`, `Failed`, `Cancelled`, `TimedOut`, `Success` |
 | `deadline` | `int64` | Yes | Pipeline deadline in Unix seconds |
 | `validation_error` | `string` or `null` | No |  |
 | `jobs` | array of [JobStatus](#jobstatus) | Yes |  |

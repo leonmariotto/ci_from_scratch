@@ -29,6 +29,12 @@ dependency condition immediately.
   configuration. For `POST /pipelines`, it shall return 404 for a missing
   repository or commit, 502 for other upstream failures and 504 for source
   retrieval timeout. None of these errors shall create a pipeline.
+- **SWE-056** The software shall commit each pipeline, its initial state,
+  configuration, timing data, validation result, jobs and dependencies as
+  one atomic operation. Readers and runners shall see only committed data.
+  After a restart, the software shall recover committed pipelines without
+  fetching or validating the configuration again. An interrupted creation
+  before commit shall leave no pipeline, jobs or dependencies.
 
 ## Scheduling and execution
 
