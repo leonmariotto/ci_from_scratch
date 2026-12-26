@@ -167,8 +167,9 @@ until they exit or reach their deadline.
 - **SWE-028** The software shall reject job claims from unregistered runners.
 - **SWE-030** The software shall allow independent ready jobs to execute
   concurrently, up to the configured runner execution capacity.
-- **SWE-031** The software shall terminate a running job's execution
-  environment when its execution deadline is reached.
+- **SWE-031** While the assigned runner remains operational, the software shall 
+  terminate the job's execution environment when its execution deadline is 
+  reached.
 - **SWE-032** The software shall release the resources allocated to a
   completed job, regardless of its outcome or the acceptance of its result by
   the orchestrator.
