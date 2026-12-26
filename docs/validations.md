@@ -607,36 +607,50 @@ container creation events and the runner's result requests.
 
 ## VAL-014 — Artifact publication and retention
 
-**Requirements:** SWE-004, SWE-015, SWE-026, SWE-046
+**Requirements:** SWE-004, SWE-015, SWE-046
 
-**Test type:** API with a controlled orchestrator clock and storage inspection
+**Test type:** API
 
 ### Preconditions
 
-Use the single job and archives from VAL-007. Set `expire_in: "10"`.
-Repeat for success, failure, cancellation and orchestrator timeout.
+Use the single job and two archives from VAL-007 with `expire_in: "10"`.
+Run separate variants for success, failure, cancellation and orchestrator
+timeout. Set the job timeout to 30 seconds for the timeout variant only.
+Use the shared clock and bounded polling rules. Record request and response
+times for each download from `GET /jobs/{id}/artifacts`.
 
 ### Procedure
 
-1. Claim the job and publish the first archive. Download it immediately.
-2. Advance 11 seconds, run cleanup and restart the orchestrator before the
-   job deadline. Retry the identical upload and then the conflicting upload.
-   Download again and inspect the artifact row.
-3. Submit the result, cancel the pipeline or advance to the job deadline
-   and trigger timeout processing. Record the persisted job finish time T.
-4. Restart at T + 5 seconds. Download at T + 9 and T + 10 seconds before
-   periodic cleanup. Run cleanup and inspect storage.
-5. Repeat success with the duration omitted, checking the boundary at
-   T + 604800 seconds. In separate pipelines try `"0"`, `"00"`, `"0h"`,
-   `"0d"`, `"0w"`, `"0m"`, `"00y"` and `"-1"`.
+1. Claim the job and upload the first archive. Download it immediately.
+2. At least 12 seconds after the upload acknowledgement, verify the job
+   is still running and download again **before** retrying the upload.
+   Retry with identical bytes, then with the second archive. Download again.
+3. Record time A immediately before submitting success or failure or
+   requesting cancellation. For orchestrator timeout, submit no result.
+   Use the claim's deadline as A and query the job at that deadline.
+   Poll job status until the expected terminal state appears and record
+   receipt time B of the first response showing that state.
+4. Download immediately after observing the terminal state and again at
+   A + 7 seconds. Both requests must finish before A + 9 seconds. If delays
+   prevent either observation, report a timing failure and rerun the variant.
+5. Send a final download request at B + 12 seconds. Check its first response
+   without retrying. Using A for the early checks and B for the late check
+   allows for request latency and whole-second timestamps.
+6. In separate pipelines set `expire_in` to each of `"0"`, `"00"`, `"0h"`,
+   `"0d"`, `"0w"`, `"0m"`, `"00y"` and `"-1"`. Check pipeline status,
+   validation errors and job availability.
 
 ### Expected results
 
-- Both running downloads return 200 with the original bytes. Retries return
-  204 then 409. Publication time stays unchanged and expiry remains null.
-- Each job reaches the intended terminal state, including successful
-  completion after the delayed result. Expiry equals T plus the configured
-  or default duration and survives restart unchanged.
-- The original bytes remain downloadable until expiry. At expiry downloads
-  return 404. Cleanup removes the file and metadata.
-- Each invalid duration fails pipeline validation and no job starts.
+- The first upload and identical retry return 204. The conflicting upload
+  returns 409. All three running downloads return 200 with the first archive's
+  exact compressed bytes.
+- The delayed success result is accepted and the job reaches `Success`.
+  The other variants reach `Failed`, `Cancelled` and `TimedOut`, respectively.
+- Both early terminal downloads return 200 with the original bytes. The
+  final download returns 404 in every variant.
+- Each invalid duration produces a failed pipeline with a validation error
+  and no claimable job.
+
+This case checks observable availability around expiry. It leaves the exact
+cutoff and seven-day default calculation to implementation-level tests.

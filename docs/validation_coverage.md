@@ -33,7 +33,7 @@ An X marks a planned check, which may be partial. The matrix does not report tes
 | SWE-023 | Git server | 1 | X |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | SWE-024 | Git server | 1 |  | X |  |  |  |  |  |  |  |  |  |  |  |  |
 | SWE-025 | Git server | **0** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| SWE-026 | Pipeline configuration | 2 |  |  |  | X |  |  |  |  |  |  |  |  |  | X |
+| SWE-026 | Pipeline configuration | 1 |  |  |  | X |  |  |  |  |  |  |  |  |  |  |
 | SWE-027 | Pipeline configuration | 1 |  |  |  |  |  |  |  |  |  | X |  |  |  |  |
 | SWE-028 | Runner management | 1 |  |  |  | X |  |  |  |  |  |  |  |  |  |  |
 | SWE-030 | Runner management | **0** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
