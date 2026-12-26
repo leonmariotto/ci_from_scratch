@@ -160,43 +160,59 @@ class JobDirectory:
 
 ## Backend Interface
 
-A runner can manage multiple backend interface : DockerBackend, 
-NativeBackend, RemoteBackend. The interface is implemented like this :
+DockerBackend, NativeBackend and RemoteBackend implement the same asynchronous
+interface. Construction only stores the job directory. Allocate resources in
+`start()` and propagate allocation failures to the runner.
 
-```
+```python
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
+
 
 class ExecutionBackend(ABC):
-
     def __init__(self, job_dir: JobDirectory) -> None:
         self.job_dir = job_dir
 
     @abstractmethod
-    def start(self, specification: JobSpecification) -> None:
+    async def start(self, specification: JobSpecification) -> None:
         """Start execution with the workspace and inputs prepared by the runner."""
 
     @abstractmethod
-    def stream_logs(self):
-        """Stream executor output."""
+    async def stream_logs(self) -> AsyncIterator[str]:
+        """Yield ordered text chunks until the executor closes its output."""
+        # Mark the abstract method as an async generator for type checkers.
+        if False:
+            yield ""
 
     @abstractmethod
-    def poll(self):
-        """Return exit status or None if running."""
+    async def poll(self) -> int | None:
+        """Return the exit code or None while running."""
 
     @abstractmethod
-    def cancel(self):
+    async def cancel(self) -> None:
         """Terminate execution."""
 
     @abstractmethod
-    def collect_outputs(self):
-        """Retrieve execution report and artifacts."""
+    async def collect_outputs(self) -> ExecutionReport:
+        """Collect artifacts in job_dir.outputs and return the execution report."""
 
     @abstractmethod
-    def cleanup(self):
+    async def cleanup(self) -> None:
         """Release execution resources."""
 ```
-Each backend implements these operations to their underlying infrastructure.
-Resources allocation (docker image, ...) failure should propagate.
+
+Run each execution slot as an independent asyncio task. Use nonblocking I/O
+or offload blocking calls so one job cannot stall the other slots.
+
+Await each operation except `stream_logs()`, which returns an async iterator
+directly. Start one forwarding task per started job and consume the stream once
+with `async for chunk in backend.stream_logs()`. Poll at intervals and enforce
+the deadline independently so a quiet executor or a slow upload cannot delay
+cancellation. On normal exit, drain the stream before reporting. At timeout,
+await `backend.cancel()` for a running executor. Cancel and await any remaining
+forwarding task before awaiting `backend.cleanup()` in a `finally` block.
 
 ### ExecutionReport
 
@@ -275,7 +291,7 @@ sequenceDiagram
     R->>B: Construct backend with JobDirectory
     R->>R: Fetch repository and populate workspace/ at the specified SHA
     R->>R: Prepare dependency artifacts
-    R->>B: start(specification)
+    R->>B: await start(specification)
     B->>B: Parse specification and generate job.sh
     B->>E: Provision execution environment
     B->>E: Transfer job.sh
@@ -283,7 +299,7 @@ sequenceDiagram
     E-->>B: Logs, exit status and outputs
     B-->>R: Logs, exit status and outputs
     R->>O: Upload outputs and report result
-    R->>B: cleanup()
+    R->>B: await cleanup()
 ```
 
 ### DockerBackend
@@ -396,29 +412,29 @@ flowchart TD
     Download --> Extract[Validate archives and extract by producer name]
     Extract -->|Failure| Fail
     Extract -->|Inputs ready| Start
-    Needs -->|No| Start["backend.start(specification)"]
+    Needs -->|No| Start["await backend.start(specification)"]
     Start -->|Invalid specification or startup failed| Fail[Record infrastructure failure]
-    Start -->|Started| Monitor["Forward backend.stream_logs() to the orchestrator"]
+    Start -->|Started| Monitor["Start forwarding logs with async for chunk in backend.stream_logs()"]
     Start -->|Transfer and launch job.sh| Script
 
     subgraph Executor[Job Executor]
         Script[Run job.sh in the prepared workspace] --> Exit[Exit with status and leave outputs for collection]
     end
 
-    Monitor -->|Chunk delivery failed| Drop[Warn and discard chunk] --> Poll
-    Monitor --> Poll{"backend.poll()"}
+    Monitor -.->|Chunk delivery failed| Drop[Warn, discard chunk and continue forwarding]
+    Monitor --> Poll{"await backend.poll()"}
     Exit -.->|Exit status| Poll
     Poll -->|Still running| Deadline{Deadline reached?}
-    Deadline -->|No| Monitor
-    Deadline -->|Yes| Stop["Call backend.cancel()"]
+    Deadline -->|No| Interval[Wait for next poll or deadline] --> Poll
+    Deadline -->|Yes| Stop["await backend.cancel()"]
     Stop --> Cleanup
-    Poll -->|Exited| Collect["backend.collect_outputs()"]
+    Poll -->|Exited| Collect["await backend.collect_outputs()"]
     Collect -->|Collection failed| Fail
     Collect -->|Report and available artifacts| Upload[Finish log delivery and upload required archive]
     Upload -->|Required upload failed| Fail
     Upload -->|Complete| Report[Report outcome to orchestrator using job and runner IDs]
     Fail --> Report
-    Report -->|Accepted, rejected or attempts exhausted| Cleanup["backend.cleanup()"]
+    Report -->|Accepted, rejected or attempts exhausted| Cleanup["await backend.cleanup()"]
     Cleanup --> Remove[Remove this job directory and cleanup record]
     Remove --> Free
 ```
