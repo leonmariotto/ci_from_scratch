@@ -101,6 +101,7 @@ Only the assigned runner may finalize a running job. Success requires all requir
 | 403 | Runner ID is unregistered or does not match the job assignment | — |
 | 200 | Current job status | `application/json` · [JobStatus](#jobstatus) |
 | 409 | Conflicting result, cancellation, orchestrator timeout, expired unreported job or missing required outputs for success | — |
+| 422 | Inconsistent outcome, failure reason or exit code | — |
 
 ### `POST /jobs/{id}/logs`
 
@@ -275,6 +276,19 @@ Get runner information
 | `artifacts_required` | `boolean` | Yes |  |
 
 ### JobResult
+
+The orchestrator returns HTTP 422 unless the result matches one row below.
+An omitted failure reason or exit code counts as null.
+
+| Outcome | Failure reason | Exit code |
+| --- | --- | --- |
+| `Success` | null | 0 |
+| `Failed` | `EXECUTOR_FAILED` | Nonzero |
+| `Failed` | `INTERNAL_ERROR` | Any or null |
+| `Failed` | `BACKEND_ERROR` | Any or null |
+| `Failed` | `DEPENDENCY_ERROR` | null |
+| `Failed` | `ARTIFACT_ERROR` | Any or null |
+| `TimedOut` | null | Any or null |
 
 | Field | Type | Required | Details |
 | --- | --- | --- | --- |

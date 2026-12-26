@@ -115,6 +115,7 @@ paths:
         '403': { $ref: '#/components/responses/WrongRunner' }
         '200': { $ref: '#/components/responses/Job' }
         '409': { description: "Conflicting result, cancellation, orchestrator timeout, expired unreported job or missing required outputs for success" }
+        '422': { description: "Inconsistent outcome, failure reason or exit code" }
 
   /jobs/{id}/logs:
     parameters:
@@ -332,6 +333,42 @@ components:
         artifacts_required: { type: boolean }
 
     JobResult:
+      description: |
+        The orchestrator returns HTTP 422 unless the result matches one row below.
+        An omitted failure reason or exit code counts as null.
+
+        | Outcome | Failure reason | Exit code |
+        | --- | --- | --- |
+        | `Success` | null | 0 |
+        | `Failed` | `EXECUTOR_FAILED` | Nonzero |
+        | `Failed` | `INTERNAL_ERROR` | Any or null |
+        | `Failed` | `BACKEND_ERROR` | Any or null |
+        | `Failed` | `DEPENDENCY_ERROR` | null |
+        | `Failed` | `ARTIFACT_ERROR` | Any or null |
+        | `TimedOut` | null | Any or null |
+      oneOf:
+        - required: [exit_code]
+          properties:
+            outcome: { const: Success }
+            failure_reason: { type: 'null' }
+            exit_code: { const: 0 }
+        - required: [failure_reason, exit_code]
+          properties:
+            outcome: { const: Failed }
+            failure_reason: { const: EXECUTOR_FAILED }
+            exit_code: { type: integer, not: { const: 0 } }
+        - required: [failure_reason]
+          properties:
+            outcome: { const: Failed }
+            failure_reason: { enum: [INTERNAL_ERROR, BACKEND_ERROR, ARTIFACT_ERROR] }
+        - required: [failure_reason]
+          properties:
+            outcome: { const: Failed }
+            failure_reason: { const: DEPENDENCY_ERROR }
+            exit_code: { type: 'null' }
+        - properties:
+            outcome: { const: TimedOut }
+            failure_reason: { type: 'null' }
       type: object
       required: [job_id, runner_id, outcome]
       properties:

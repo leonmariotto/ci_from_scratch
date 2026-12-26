@@ -117,6 +117,9 @@ def render(spec, source_name):
     for name, schema in spec["components"]["schemas"].items():
         yield f"### {name}"
         yield ""
+        if "description" in schema:
+            yield schema["description"].rstrip()
+            yield ""
         rows = []
         for part in schema.get("allOf", [schema]):
             part = resolve(part)
