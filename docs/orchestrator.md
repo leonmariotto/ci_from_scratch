@@ -46,6 +46,13 @@ constraint. If no row exists, insert one and let SQLite generate its
 the same row. The orchestrator uses this ID only internally as
 `PIPELINE.repository_id`.
 
+When accepting a job result, the orchestrator shall update the job outcome, 
+completion timestamp, artifact expiration, dependent job states and pipeline 
+status in a single SQLite transaction. Scheduling notifications shall occure 
+only after commit. The same transaction semantics must be applied for 
+cancellation and timeout processing. SQLite provide atomic operation, 
+orchestrator should make a good use of it.
+
 **Name reuse limitation.** If someone deletes `project` and creates a new
 repository named `project` on the same server, both use the same clone URL.
 The orchestrator groups their pipelines under one repository record.
