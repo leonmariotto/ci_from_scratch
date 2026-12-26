@@ -298,7 +298,7 @@ components:
 
     ClaimRequest:
       type: object
-      required: [runner_id, tags]
+      required: [runner_id]
       properties:
         runner_id: { type: integer }
 

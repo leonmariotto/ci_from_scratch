@@ -12,7 +12,7 @@ Create a bare repository and install its post-receive hook
 
 Reserve the repository name atomically before running `git init --bare`. A duplicate request leaves the existing repository and hooks unchanged. If initialization or hook installation fails, clean up only the files created by this request. Return the underlying Git or filesystem error with internal paths and sensitive details removed.
 
-**Request body (required)** `application/json` · [CreateRepository](#createrepository)
+**Request body (required)** `application/json` · [Repository](#repository)
 
 | Status | Description | Response body |
 | --- | --- | --- |
@@ -29,22 +29,22 @@ List repositories
 | --- | --- | --- |
 | 200 | All repositories. | `application/json` · array of [Repository](#repository) |
 
-### `GET /repositories/{id}`
+### `GET /repositories/{name}`
 
 Retrieve repository metadata
 
-**Path parameter** `id` · `integer`
+**Path parameter** `name` · `string`
 
 | Status | Description | Response body |
 | --- | --- | --- |
 | 200 | Repository metadata. | `application/json` · [Repository](#repository) |
 | 404 | Repository not found. | — |
 
-### `DELETE /repositories/{id}`
+### `DELETE /repositories/{name}`
 
 Delete a repository
 
-**Path parameter** `id` · `integer`
+**Path parameter** `name` · `string`
 
 | Status | Description | Response body |
 | --- | --- | --- |
@@ -79,18 +79,11 @@ Clone or fetch a repository
 
 ## Schemas
 
-### CreateRepository
-
-| Field | Type | Required | Details |
-| --- | --- | --- | --- |
-| `name` | `string` | Yes | Repository name without the .git suffix. Examples: `project` |
-
 ### Repository
 
 | Field | Type | Required | Details |
 | --- | --- | --- | --- |
 | `name` | `string` | Yes | Repository name without the .git suffix. Examples: `project` |
-| `id` | `integer` | Yes | Examples: `42` |
 
 ### RepositoryCreationError
 

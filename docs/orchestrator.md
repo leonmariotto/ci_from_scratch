@@ -39,6 +39,19 @@ Archive must respects the following rules:
 
 ### SQLite schema
 
+When creating a pipeline, look up the repository by the trigger’s
+`repository.url`. Store this URL in `clone_url` with a `UNIQUE NOT NULL`
+constraint. If no row exists, insert one and let SQLite generate its
+`INTEGER PRIMARY KEY`. Concurrent triggers for the same URL must reuse
+the same row. The orchestrator uses this ID only internally as
+`PIPELINE.repository_id`.
+
+**Name reuse limitation.** If someone deletes `project` and creates a new
+repository named `project` on the same server, both use the same clone URL.
+The orchestrator groups their pipelines under one repository record.
+Existing pipelines retain their commit SHAs, but those commits may no
+longer be available from the reused URL.
+
 Store durations in seconds and timestamps as Unix seconds.
 
 ```mermaid
@@ -46,7 +59,7 @@ erDiagram
     REPOSITORY {
         integer id PK
         text name
-        text clone_url
+        text clone_url UK
     }
     PIPELINE {
         integer id PK

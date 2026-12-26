@@ -96,15 +96,15 @@ or the deferred coverage section and track execution results separately.
    notification and response. Once the hook finishes, list pipelines
    and check for that revision before continuing.
 3. Attempt to create another repository with the same name.
-4. Delete the original repository using its ID after the checks.
+4. Delete the original repository using its name after the checks.
 
 ### Expected results
 
 - Creation succeeds (201), and listing and retrieval return the same
-  repository ID and name.
+  repository name. The response object contains only `name`.
 - The push succeeds, and Git reports the expected remote ref. The hook's
   request returns 200 with an empty body and no pipeline matches the commit.
-- Duplicate creation returns 409. The original repository ID, ref and
+- Duplicate creation returns 409. The original repository name, ref and
   commit contents remain unchanged (verify by fetching).
 - Deletion returns 204; retrieval returns 404 and the repository is absent
   from listing.

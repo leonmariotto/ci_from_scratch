@@ -20,7 +20,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CreateRepository' }
+            schema: { $ref: '#/components/schemas/Repository' }
       responses:
         '201':
           description: Repository created.
@@ -53,12 +53,13 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Repository' }
 
-  /repositories/{id}:
+  /repositories/{name}:
     parameters:
-      - name: id
+      - name: name
         in: path
         required: true
-        schema: { type: integer }
+        description: Repository name without the .git suffix.
+        schema: { type: string, examples: [project] }
     get:
       summary: Retrieve repository metadata
       responses:
@@ -119,7 +120,7 @@ components:
       required: true
       schema: { type: string, examples: [project.git] }
   schemas:
-    CreateRepository:
+    Repository:
       type: object
       required: [name]
       properties:
@@ -127,13 +128,6 @@ components:
           type: string
           description: Repository name without the .git suffix.
           examples: [project]
-    Repository:
-      allOf:
-        - $ref: '#/components/schemas/CreateRepository'
-        - type: object
-          required: [id]
-          properties:
-            id: { type: integer, examples: [42] }
     RepositoryCreationError:
       type: object
       required: [message]

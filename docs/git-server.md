@@ -23,6 +23,12 @@ The Git server owns the `git-data` volume mounted at `/data`. Store each bare
 repository under `/data/repositories/<name>.git`, including its hooks. Mount
 the same volume when replacing the service container.
 
+The management API identifies a repository by its unique name without the
+`.git` suffix. For example, `GET /repositories/project` and
+`DELETE /repositories/project` refer to `/data/repositories/project.git`.
+After deletion, the name is available again. A request using the old name
+will address the new repository if the name has been reused.
+
 ```mermaid
 flowchart LR
     API[Repository management] -->|Create or delete| Repo[(Bare repositories)]
@@ -114,7 +120,7 @@ sequenceDiagram
     participant O as Orchestrator
     participant R as Runner
 
-    C->>G: POST /repositories/42/merges
+    C->>G: POST /repositories/project/merges
     G->>G: Resolve source and target SHA
     G->>G: Create candidate merge commit
     G->>O: POST /pipelines (candidate SHA)
