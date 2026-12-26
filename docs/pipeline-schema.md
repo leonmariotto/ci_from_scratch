@@ -31,7 +31,9 @@ and cleanup the execution environment as usual.
 - Environment variable must be a list of string of the form `ID[=VAL]` 
 without space, otherwise, it is treated as error.
 - Only `artifacts.expire_in` accepts duration strings. Use decimal digits
-  followed by at most one suffix. Reject invalid syntax. Durations use
+  followed by at most one listed suffix. The numeric value must be strictly
+  positive. Reject zero in every form, including `0`, `00h` and `0d`, and
+  reject invalid syntax. Durations use
   fixed units, independent of the calendar.
 
   | Suffix | Unit | Seconds |
@@ -105,7 +107,7 @@ jobs:
 | commands             | List[String]        | Y         |           | Ordered list of shell commands to execute.               |
 | artifacts            | Map                 | N         | null      | Artifact collection and retention configuration.         |
 | artifacts.paths      | List[String]        | Y         |           | Paths to files or directories collected as artifacts.    |
-| artifacts.expire_in  | String              | N         | 7d        | Duration after which collected artifacts are deleted.    |
+| artifacts.expire_in  | String              | N         | 7d        | Positive retention duration starting when the job becomes terminal.    |
 
 Only direct parent artifacts are accessible to a job. Each file is available
 read-only at `$CI_ARTIFACTS_DIR/<job_name>/<relative_path>`, using the exact

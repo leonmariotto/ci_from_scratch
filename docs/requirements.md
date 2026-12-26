@@ -75,8 +75,10 @@ dependency condition immediately.
   reaches `Success`, `Failed`, `Cancelled`, or `TimedOut`. The log shall
   preserve output order without duplicating retried chunks.
 - **SWE-015** The software shall make each published artifact archive
-  downloadable by job ID until its retention period expires, then deny further
-  downloads.
+  downloadable by job ID from publication until the producing job becomes
+  terminal and for the full, strictly positive retention duration thereafter.
+  The software shall deny downloads at and after the job's finish time plus
+  that duration. Retries, downloads and restarts shall never reset retention.
 - **SWE-016** The software shall expose each pipeline's repository, commit,
   status, and job list, including each job's name and current status.
   Before reading pipeline or job status, including lists, the software
@@ -125,7 +127,7 @@ until they exit or reach their deadline.
 - **SWE-046** For an assigned runner retrying an artifact upload while the job
   is running and before its deadline, the software shall acknowledge identical
   bytes and reject different bytes. Neither retry shall change the published
-  archive or its original expiry time.
+  archive, its publication time or its retention settings.
 
 ## Git server
 

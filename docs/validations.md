@@ -357,7 +357,7 @@ all retries. Register R1 and R2 and claim the job with R1.
 - All five variants retain the received log. The success archive
   is downloadable by job ID and its bytes match the upload.
 
-The archive retry check omits expiry preservation (SWE-046). The result
+VAL-014 checks retention across upload retries. The result
 retry check is limited to externally visible effects; no assertion
 is made about internal dependency evaluation calls.
 
@@ -604,3 +604,39 @@ container creation events and the runner's result requests.
   null exit code. The orchestrator records the failure.
 - At deadline expiry the job becomes `TimedOut`. The runner releases its
   execution slot without waiting for Git to respond.
+
+## VAL-014 — Artifact publication and retention
+
+**Requirements:** SWE-004, SWE-015, SWE-026, SWE-046
+
+**Test type:** API with a controlled orchestrator clock and storage inspection
+
+### Preconditions
+
+Use the single job and archives from VAL-007. Set `expire_in: "10"`.
+Repeat for success, failure, cancellation and orchestrator timeout.
+
+### Procedure
+
+1. Claim the job and publish the first archive. Download it immediately.
+2. Advance 11 seconds, run cleanup and restart the orchestrator before the
+   job deadline. Retry the identical upload and then the conflicting upload.
+   Download again and inspect the artifact row.
+3. Submit the result, cancel the pipeline or advance to the job deadline
+   and trigger timeout processing. Record the persisted job finish time T.
+4. Restart at T + 5 seconds. Download at T + 9 and T + 10 seconds before
+   periodic cleanup. Run cleanup and inspect storage.
+5. Repeat success with the duration omitted, checking the boundary at
+   T + 604800 seconds. In separate pipelines try `"0"`, `"00"`, `"0h"`,
+   `"0d"`, `"0w"`, `"0m"`, `"00y"` and `"-1"`.
+
+### Expected results
+
+- Both running downloads return 200 with the original bytes. Retries return
+  204 then 409. Publication time stays unchanged and expiry remains null.
+- Each job reaches the intended terminal state, including successful
+  completion after the delayed result. Expiry equals T plus the configured
+  or default duration and survives restart unchanged.
+- The original bytes remain downloadable until expiry. At expiry downloads
+  return 404. Cleanup removes the file and metadata.
+- Each invalid duration fails pipeline validation and no job starts.

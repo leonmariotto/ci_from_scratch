@@ -152,7 +152,7 @@ paths:
       - $ref: '#/components/parameters/Id'
     post:
       summary: Upload the job's single tar.gz artifacts archive
-      description: The assigned runner must supply its registered ID in X-Runner-ID. Retry with the same compressed bytes. Matching SHA-256 digests preserve the original archive and expiry.
+      description: The assigned runner must supply its registered ID in X-Runner-ID. Retry with the same compressed bytes. Publication makes the archive available immediately. Matching SHA-256 digests preserve the archive and publication time. Retention starts when the job becomes terminal.
       parameters:
         - name: X-Runner-ID
           in: header
@@ -169,7 +169,7 @@ paths:
         '409': { description: Different archive already published or terminal or expired job }
     get:
       summary: Download the job's artifacts archive
-      description: Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header. Restart interrupted downloads from byte zero. A 404 ends the operation.
+      description: Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header. Published archives remain available while the job runs and expire at job finish time plus expire_in. Restart interrupted downloads from byte zero. A 404 ends the operation.
       parameters:
         - name: X-Runner-ID
           in: header
@@ -327,7 +327,11 @@ components:
       required: [paths]
       properties:
         paths: { type: array, minItems: 1, items: { type: string } }
-        expire_in: { type: string, default: 7d }
+        expire_in:
+          type: string
+          default: 7d
+          pattern: '^0*[1-9][0-9]*[hdwmy]?$'
+          description: Strictly positive duration from job terminalization. Bare digits denote seconds.
 
     Dependency:
       type: object

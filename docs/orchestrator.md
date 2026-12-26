@@ -96,7 +96,8 @@ erDiagram
         text storage_path
         text sha256
         integer size_bytes
-        datetime expires_at
+        datetime published_at
+        datetime expires_at "nullable until job finishes"
     }
     LOG {
         integer job_id PK, FK
@@ -164,16 +165,31 @@ sequenceDiagram
         O-->>R: Reject upload
     else Valid archive
         O->>F: Atomically rename to final path
-        O->>DB: Commit metadata including checksum and expiry
+        O->>DB: Commit metadata with checksum, published_at and NULL expires_at
         O-->>R: Acknowledge upload
     end
 ```
 
-If a cancellation occure between renaming and metadata commit in SQLite the 
-metadata write must happen anyway and ignore the cancelation temporarily.
+Serialize publication with job terminalization. Once rename begins, finish
+the metadata commit before processing cancellation or another terminal
+transition. Accept success only when all required outputs are available.
 
-Accept a successful result only when all required outputs are available.
-Apply a retention period to every stored log and archive.
+#### Artifact retention
+
+A committed artifact row records publication. Serve the archive immediately
+when its file exists and `expires_at IS NULL OR now < expires_at`. While the
+job is running, preserve the file and row regardless of publication age.
+
+In the same transaction that first marks the producing job `Success`,
+`Failed`, `Cancelled` or `TimedOut`, set any published archive's
+`expires_at = job.finished_at + expire_in` using the validated duration in
+seconds (default 604800). Apply this rule to runner results, cancellation,
+deadline enforcement and recovery. Never change `published_at` or recompute
+a stored expiry on retries, downloads or restarts.
+
+Return 404 for unavailable or expired archives even before cleanup runs.
+Periodically and at startup, delete expired files and their rows only when
+`expires_at IS NOT NULL AND now >= expires_at`.
 
 ### Startup and failure recovery
 
@@ -345,7 +361,7 @@ Never roll back or requeue an assignment because delivery failed.
   SHA-256 of the uploaded compressed bytes with the stored digest before
   publishing. Serialize the check through rename and metadata commit.
   Return 204 for the first publication or identical bytes. Discard duplicate
-  temporary files without replacing the archive or refreshing expiry.
+  temporary files without replacing the archive or changing publication metadata.
   Return 409 for different bytes or a terminal or expired job.
 - **Results.** Validate the [failure reason](runners.md#failure-reasons) against the outcome.
   Initialize `JOB.result_received` to false. On first acceptance,
@@ -490,6 +506,7 @@ classDiagram
         +int artifact_id
         +string storage_path
         +int size_bytes
+        +datetime published_at
         +datetime expires_at
     }
 

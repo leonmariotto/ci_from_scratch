@@ -135,7 +135,7 @@ Download the assembled execution log
 
 Upload the job's single tar.gz artifacts archive
 
-The assigned runner must supply its registered ID in X-Runner-ID. Retry with the same compressed bytes. Matching SHA-256 digests preserve the original archive and expiry.
+The assigned runner must supply its registered ID in X-Runner-ID. Retry with the same compressed bytes. Publication makes the archive available immediately. Matching SHA-256 digests preserve the archive and publication time. Retention starts when the job becomes terminal.
 
 **Path parameter** `id` · `integer`
 
@@ -153,7 +153,7 @@ The assigned runner must supply its registered ID in X-Runner-ID. Retry with the
 
 Download the job's artifacts archive
 
-Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header. Restart interrupted downloads from byte zero. A 404 ends the operation.
+Runners must supply their registered ID in X-Runner-ID when fetching dependencies. Dashboard downloads omit this header. Published archives remain available while the job runs and expire at job finish time plus expire_in. Restart interrupted downloads from byte zero. A 404 ends the operation.
 
 **Path parameter** `id` · `integer`
 
@@ -266,7 +266,7 @@ Get runner information
 | Field | Type | Required | Details |
 | --- | --- | --- | --- |
 | `paths` | array of `string` | Yes | Minimum items: `1` |
-| `expire_in` | `string` | No | Default: `7d` |
+| `expire_in` | `string` | No | Strictly positive duration from job terminalization. Bare digits denote seconds. Default: `7d` |
 
 ### Dependency
 
