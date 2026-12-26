@@ -45,7 +45,9 @@ without space, otherwise, it is treated as error.
   | `m` | 30 days | 2592000 |
   | `y` | 365 days | 31536000 |
 
-- Path must be valid UNIX path, otherwise it is treated as error.
+- Path must be valid relative UNIX path without escape (contained). Overlapping 
+  declaration produce duplicate archive entry. (thanks to artifacts separation 
+  per jobs).
 - Duplicate dependency in `needs` list must generate an error.
 - Job images must provide a POSIX-compatible shell to run `job.sh` and
   any tools the configured commands use. The runner prepares the repository
