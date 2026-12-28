@@ -85,7 +85,8 @@ This document defines coding conventions for all Python code in this repository.
 ## Logging
 
 - Services MUST use the standard logging infrastructure.
-- Log records SHOULD include relevant pipeline, job and runner IDs.
+- Log records SHOULD include relevant pipeline, job, runner IDs, line number, 
+module name.
 - Credentials and sensitive configuration MUST NOT be logged.
 
 ## Testing
