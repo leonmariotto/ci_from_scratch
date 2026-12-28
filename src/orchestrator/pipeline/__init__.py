@@ -9,6 +9,15 @@ from .errors import (
     PipelineSyntaxError,
     PipelineValidationError,
 )
+from .initialization import (
+    InitialArtifacts,
+    InitialJob,
+    InitialJobStatus,
+    InitialPipeline,
+    InitialPipelineStatus,
+    TriggerRevision,
+    initialize_pipeline,
+)
 from .parser import ValidatedPipeline, parse_pipeline
 from .schema import ArtifactConfig, JobDefinition, PipelineConfig
 
@@ -16,6 +25,11 @@ __all__ = [
     "ArtifactConfig",
     "DependencyGraph",
     "DuplicateKeyError",
+    "InitialArtifacts",
+    "InitialJob",
+    "InitialJobStatus",
+    "InitialPipeline",
+    "InitialPipelineStatus",
     "JobDefinition",
     "JobEligibility",
     "PipelineConfig",
@@ -24,7 +38,9 @@ __all__ = [
     "PipelineSyntaxError",
     "PipelineValidationError",
     "TriggerKind",
+    "TriggerRevision",
     "ValidatedPipeline",
     "evaluate_eligibility",
+    "initialize_pipeline",
     "parse_pipeline",
 ]

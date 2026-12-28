@@ -18,7 +18,10 @@ class ValidatedPipeline:
 
 def parse_pipeline(source: str) -> ValidatedPipeline:
     """Validate YAML, fields and all dependencies before returning a result."""
-    data = load_pipeline(source)
+    return validate_document(load_pipeline(source))
+
+
+def validate_document(data: object) -> ValidatedPipeline:
     try:
         config = PipelineConfig.model_validate(data)
     except ValidationError as exc:

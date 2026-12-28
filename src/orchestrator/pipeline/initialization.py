@@ -4,10 +4,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Literal
+from typing import Literal, cast
+
+from pydantic import TypeAdapter, ValidationError
 
 from .dag import DependencyGraph
-from .eligibility import TriggerKind
+from .eligibility import JobEligibility, TriggerKind, evaluate_eligibility
+from .errors import (
+    DuplicateKeyError,
+    PipelineGraphError,
+    PipelineSyntaxError,
+    PipelineValidationError,
+)
+from .loader import load_pipeline
+from .parser import validate_document
+from .schema import JobDefinition, Timeout
 
 
 class InitialPipelineStatus(StrEnum):
@@ -71,6 +82,67 @@ class InitialPipeline:
         object.__setattr__(self, "jobs", MappingProxyType(dict(self.jobs)))
 
 
+_TIMEOUT: TypeAdapter[int] = TypeAdapter(Timeout)
+
+
+def _effective_timeout(data: object, default: int) -> int:
+    if isinstance(data, dict) and "timeout" in data:
+        value = cast(dict[object, object], data)["timeout"]
+        try:
+            return _TIMEOUT.validate_python(value, strict=True)
+        except ValidationError:
+            # Full schema validation still rejects the invalid override.
+            return default
+    return default
+
+
+def _diagnostic(error: PipelineValidationError) -> str:
+    if isinstance(error, PipelineSyntaxError):
+        message = (
+            "Duplicate YAML key"
+            if isinstance(error, DuplicateKeyError)
+            else "Invalid pipeline YAML"
+        )
+        if error.line is not None:
+            message += f" at line {error.line}, column {error.column}"
+        return message
+    if isinstance(error, PipelineGraphError):
+        return "Invalid dependency graph"
+    return "Invalid pipeline schema"
+
+
+def _initial_job(
+    name: str, job: JobDefinition, eligibility: JobEligibility, created_at: int
+) -> InitialJob:
+    if name in eligibility.ready:
+        status = InitialJobStatus.QUEUED
+    elif name in eligibility.pending:
+        status = InitialJobStatus.PENDING
+    else:
+        status = InitialJobStatus.SKIPPED
+    artifacts = job.artifacts
+    return InitialJob(
+        name=name,
+        status=status,
+        image=job.image,
+        commands=tuple(job.commands),
+        triggers=tuple(job.triggers),
+        needs=tuple(job.needs),
+        tags=tuple(job.tags),
+        env=tuple(job.env),
+        timeout_seconds=job.timeout,
+        artifacts=InitialArtifacts(
+            tuple(artifacts.paths),
+            artifacts.expire_in,
+            artifacts.expire_in_seconds,
+        )
+        if artifacts
+        else None,
+        queued_at=created_at if status is InitialJobStatus.QUEUED else None,
+        finished_at=created_at if status is InitialJobStatus.SKIPPED else None,
+    )
+
+
 def initialize_pipeline(
     revision: TriggerRevision,
     source: str,
@@ -79,4 +151,37 @@ def initialize_pipeline(
     default_timeout_seconds: int,
 ) -> InitialPipeline:
     """Prepare a retrieved pipeline using Unix seconds for all timestamps."""
-    raise NotImplementedError("Pipeline initialization contract only")
+    timeout = _TIMEOUT.validate_python(default_timeout_seconds, strict=True)
+    try:
+        data = load_pipeline(source)
+        timeout = _effective_timeout(data, timeout)
+        pipeline = validate_document(data)
+    except PipelineValidationError as error:
+        validation_error = _diagnostic(error)
+        graph = DependencyGraph(MappingProxyType({}), MappingProxyType({}), ())
+        jobs: dict[str, InitialJob] = {}
+        failed = True
+    else:
+        validation_error = None
+        graph = pipeline.graph
+        eligibility = evaluate_eligibility(pipeline, revision.trigger_kind)
+        jobs = {
+            name: _initial_job(name, job, eligibility, created_at)
+            for name, job in pipeline.config.jobs.items()
+        }
+        failed = eligibility.all_skipped
+
+    return InitialPipeline(
+        revision=revision,
+        source=source,
+        status=InitialPipelineStatus.FAILED
+        if failed
+        else InitialPipelineStatus.QUEUED,
+        validation_error=validation_error,
+        created_at=created_at,
+        timeout_seconds=timeout,
+        deadline=created_at + timeout,
+        finished_at=created_at if failed else None,
+        jobs=jobs,
+        graph=graph,
+    )
