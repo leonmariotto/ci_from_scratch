@@ -2,7 +2,11 @@ import pytest
 from pydantic import ValidationError
 
 from orchestrator.pipeline.loader import load_pipeline
-from orchestrator.pipeline.schema import JobDefinition, PipelineConfig
+from orchestrator.pipeline.schema import (
+    ArtifactConfig,
+    JobDefinition,
+    PipelineConfig,
+)
 
 
 def minimal_job() -> dict[str, object]:
@@ -15,6 +19,7 @@ def test_defaults_and_empty_lists():
     assert "timeout" not in config.model_fields_set
     job = config.jobs["build"]
     assert job.timeout == 600
+    assert job.artifacts is None
     assert job.commands == job.triggers == []
     assert job.needs == job.tags == job.env == []
 
@@ -158,3 +163,114 @@ def test_explicit_default_timeout_is_an_override():
     )
     assert config.timeout == 10800
     assert "timeout" in config.model_fields_set
+
+
+def test_artifact_defaults_and_overlapping_paths():
+    paths = [
+        "build",
+        "build/bin",
+        "build/bin",
+        "./out//file",
+        "tmp/../log",
+        ".",
+    ]
+    job = JobDefinition.model_validate(
+        minimal_job() | {"artifacts": {"paths": paths}}
+    )
+    assert job.artifacts is not None
+    assert job.artifacts.paths == paths
+    assert job.artifacts.expire_in == "7d"
+    assert job.artifacts.expire_in_seconds == 604800
+
+
+@pytest.mark.parametrize(
+    "artifacts",
+    [
+        [],
+        "out",
+        {},
+        {"paths": None},
+        {"paths": []},
+        {"paths": "out"},
+        {"paths": [1]},
+        {"paths": ["out"], "unknown": True},
+    ],
+)
+def test_invalid_artifact_structure(artifacts):
+    with pytest.raises(ValidationError):
+        JobDefinition.model_validate(minimal_job() | {"artifacts": artifacts})
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "",
+        "/out",
+        "//host/out",
+        "..",
+        "../out",
+        "a/../../out",
+        "a/./..//../b",
+        "a\x00b",
+        "out/*",
+        "**/log",
+        "file?",
+        "file[0-9]",
+    ],
+)
+def test_invalid_artifact_path(path):
+    with pytest.raises(ValidationError) as error:
+        ArtifactConfig.model_validate({"paths": ["ok", path]})
+    assert error.value.errors()[0]["loc"] == ("paths", 1)
+
+
+@pytest.mark.parametrize(
+    ("duration", "seconds"),
+    [
+        ("42", 42),
+        ("0001", 1),
+        ("02h", 7200),
+        ("3d", 259200),
+        ("1w", 604800),
+        ("1m", 2592000),
+        ("1y", 31536000),
+    ],
+)
+def test_artifact_retention(duration, seconds):
+    data = load_pipeline(f'paths: [out]\nexpire_in: "{duration}"')
+    artifacts = ArtifactConfig.model_validate(data)
+    assert artifacts.expire_in_seconds == seconds
+    assert artifacts.model_dump() == data
+
+
+@pytest.mark.parametrize(
+    "duration",
+    [
+        None,
+        True,
+        60,
+        1.5,
+        "",
+        "0",
+        "00h",
+        "0d",
+        "00w",
+        "0m",
+        "000y",
+        "1.5d",
+        "-1",
+        "+1h",
+        "1d2h",
+        "1s",
+        "1H",
+        "1dd",
+        "h",
+        " 1",
+        "1 ",
+        "1\n",
+        "１",
+    ],
+)
+def test_invalid_artifact_retention(duration):
+    with pytest.raises(ValidationError):
+        ArtifactConfig.model_validate({"paths": ["out"], "expire_in": duration})
