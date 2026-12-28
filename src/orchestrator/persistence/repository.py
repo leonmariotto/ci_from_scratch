@@ -32,6 +32,10 @@ PipelineId = NewType("PipelineId", int)
 JobId = NewType("JobId", int)
 
 
+class JobNotFoundError(LookupError):
+    """No job has the requested ID."""
+
+
 class PipelineNotFoundError(LookupError):
     """No pipeline has the requested ID."""
 
@@ -355,3 +359,17 @@ def load(
         graph=_load_graph(connection, pipeline_id, jobs, job_ids),
     )
     return StoredExecution(pipeline_id, job_ids, execution)
+
+
+def load_for_job(
+    connection: sqlite3.Connection, job_id: JobId
+) -> tuple[StoredExecution, str]:
+    """Resolve the job and load its entire pipeline in the same snapshot."""
+    if not connection.in_transaction:
+        raise sqlite3.ProgrammingError("Job lookup requires a transaction")
+    row = connection.execute(
+        "SELECT pipeline_id, name FROM JOB WHERE id = ?", (job_id,)
+    ).fetchone()
+    if row is None:
+        raise JobNotFoundError(job_id)
+    return load(connection, PipelineId(row[0])), row[1]

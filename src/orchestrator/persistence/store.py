@@ -3,21 +3,44 @@ Responsible for coordinating pipeline persistence operations. Connects the
 domain logic to SQLite while managing transaction boundaries and clock access.
 """
 
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
+from orchestrator import pipeline
 from orchestrator.pipeline import (
+    CommandDecision,
+    CommandResult,
+    JobResult,
     PipelineExecution,
+    RunnerId,
     TriggerRevision,
-    advance_time,
     initialize_pipeline,
     start_execution,
 )
 
 from . import repository
 from .database import write_transaction
-from .repository import StoredExecution
+from .repository import JobId, PipelineId, StoredExecution
+
+
+class StoredCommandResult(NamedTuple):
+    """Committed snapshot and the decision for the requested command."""
+
+    stored: StoredExecution
+    decision: CommandDecision
+
+
+def _save_command(
+    connection: sqlite3.Connection,
+    before: StoredExecution,
+    result: CommandResult,
+) -> StoredCommandResult:
+    # Even rejected commands can expire overdue jobs or the whole pipeline.
+    stored = repository.save_changes(connection, before, result.state)
+    return StoredCommandResult(stored, result.decision)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +67,58 @@ class ExecutionStore:
         """Commit a prepared execution with any expiry due during creation."""
         with write_transaction(self.path) as connection:
             stored = repository.insert(connection, initial)
-            current = advance_time(initial, now=self.clock())
+            current = pipeline.advance_time(initial, now=self.clock())
             result = repository.save_changes(connection, stored, current)
         return result
+
+    def claim_job(
+        self, job_id: JobId, runner_id: RunnerId
+    ) -> StoredCommandResult:
+        """Assign a caller-selected job to a registered runner."""
+        with write_transaction(self.path) as connection:
+            before, name = repository.load_for_job(connection, job_id)
+            result = pipeline.claim_job(
+                before.execution, name, runner_id, now=self.clock()
+            )
+            saved = _save_command(connection, before, result)
+        return saved
+
+    def report_result(
+        self,
+        job_id: JobId,
+        runner_id: RunnerId,
+        result: JobResult,
+        *,
+        outputs_available: bool,
+    ) -> StoredCommandResult:
+        """Record a result and all dependent transitions together."""
+        with write_transaction(self.path) as connection:
+            before, name = repository.load_for_job(connection, job_id)
+            command = pipeline.report_result(
+                before.execution,
+                name,
+                runner_id,
+                result,
+                outputs_available=outputs_available,
+                now=self.clock(),
+            )
+            saved = _save_command(connection, before, command)
+        return saved
+
+    def cancel_pipeline(self, pipeline_id: PipelineId) -> StoredCommandResult:
+        """Commit cancellation and its final outcome in one transaction."""
+        with write_transaction(self.path) as connection:
+            before = repository.load(connection, pipeline_id)
+            result = pipeline.cancel_pipeline(
+                before.execution, now=self.clock()
+            )
+            saved = _save_command(connection, before, result)
+        return saved
+
+    def advance_time(self, pipeline_id: PipelineId) -> StoredExecution:
+        """Apply all due transitions using one timestamp for the pipeline."""
+        with write_transaction(self.path) as connection:
+            before = repository.load(connection, pipeline_id)
+            current = pipeline.advance_time(before.execution, now=self.clock())
+            saved = repository.save_changes(connection, before, current)
+        return saved
