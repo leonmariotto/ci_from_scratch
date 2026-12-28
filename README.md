@@ -28,6 +28,8 @@ existing tool configuration.
   results for each validation case.
 - [Validation coverage](docs/validation_coverage.md) maps requirements to
   planned cases and highlights gaps.
+- [Implementation guidelines](docs/implementation-guidelines.md) specify 
+  low-level implementation conventions.
 
 ### OpenAPI build
 
