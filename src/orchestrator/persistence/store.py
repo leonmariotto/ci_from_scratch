@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Self
 
 from orchestrator import pipeline
 from orchestrator.pipeline import (
@@ -22,7 +22,7 @@ from orchestrator.pipeline import (
 )
 
 from . import repository
-from .database import write_transaction
+from .database import initialize_database, read_transaction, write_transaction
 from .repository import JobId, PipelineId, StoredExecution
 from .snapshots import JobSnapshot, PipelineSnapshot, build_snapshot
 
@@ -67,6 +67,34 @@ class ExecutionStore:
     path: str | Path
     clock: Callable[[], int]
     default_timeout_seconds: int = 10800
+
+    @classmethod
+    def open(
+        cls,
+        path: str | Path,
+        clock: Callable[[], int],
+        default_timeout_seconds: int = 10800,
+    ) -> Self:
+        """Startup entry point. Return only after all recovery writes commit."""
+        initialize_database(path)
+        store = cls(path, clock, default_timeout_seconds)
+        store.recover()
+        return store
+
+    def recover(self) -> None:
+        """Reconcile committed work before accepting requests or runner polls."""
+        with read_transaction(self.path) as connection:
+            ids = repository.active_pipeline_ids(connection)
+
+        # Release the discovery snapshot before taking each writer lock.
+        # An interrupted startup can rediscover unfinished work on the next open.
+        for pipeline_id in ids:
+            with write_transaction(self.path) as connection:
+                before = repository.load(connection, pipeline_id)
+                current = pipeline.reconcile_execution(
+                    before.execution, now=self.clock()
+                )
+                repository.save_changes(connection, before, current)
 
     def create_pipeline(
         self, revision: TriggerRevision, source: str

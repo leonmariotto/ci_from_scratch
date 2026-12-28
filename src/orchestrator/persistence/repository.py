@@ -383,6 +383,19 @@ def pipeline_ids(connection: sqlite3.Connection) -> tuple[PipelineId, ...]:
     )
 
 
+def active_pipeline_ids(
+    connection: sqlite3.Connection,
+) -> tuple[PipelineId, ...]:
+    """Discover work from persisted status independently of notifications."""
+    return tuple(
+        PipelineId(row[0])
+        for row in connection.execute(
+            "SELECT id FROM PIPELINE WHERE status IN (?, ?) ORDER BY id",
+            (PipelineStatus.QUEUED.value, PipelineStatus.RUNNING.value),
+        )
+    )
+
+
 def runner_names(
     connection: sqlite3.Connection, pipeline_id: PipelineId
 ) -> dict[RunnerId, str]:

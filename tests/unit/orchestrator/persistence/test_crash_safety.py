@@ -22,8 +22,11 @@ from orchestrator.persistence import (
     write_transaction,
 )
 from orchestrator.pipeline import (
+    CommandDecision,
+    JobResult,
     JobStatus,
     PipelineStatus,
+    RunnerId,
     TriggerKind,
     TriggerRevision,
 )
@@ -88,6 +91,20 @@ def writer(path: Path, source: str, point: str, pipe: Connection) -> None:
         pipe.send((point, trace))
         pipe.poll(30)
         raise AssertionError("Parent failed to terminate paused writer")
+
+    if point == "between recoveries":
+        writes = 0
+
+        def next_write(path):
+            nonlocal writes
+            writes += 1
+            if writes == 2:
+                pause(read_snapshot(path))
+            return write_transaction(path)
+
+        with patch.object(store, "write_transaction", next_write):
+            ExecutionStore.open(path, lambda: CREATED + 5)
+        raise AssertionError("Recovery did not reach a second pipeline")
 
     class TracedConnection(sqlite3.Connection):
         def execute(self, sql, parameters=(), /):
@@ -170,6 +187,23 @@ def interrupt(
         return trace, future.result(timeout=6)
 
 
+def restart(path: Path, monkeypatch: pytest.MonkeyPatch) -> ExecutionStore:
+    """Reopen with replay, source loading and validation disabled."""
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Restart must not replay creation or parse source")
+
+    monkeypatch.setattr(ExecutionStore, "create_pipeline", forbidden)
+    monkeypatch.setattr(store, "initialize_pipeline", forbidden)
+    monkeypatch.setattr(
+        "orchestrator.pipeline.initialization.load_pipeline", forbidden
+    )
+    monkeypatch.setattr(
+        "orchestrator.pipeline.initialization.validate_document", forbidden
+    )
+    return ExecutionStore.open(path, lambda: CREATED + 5)
+
+
 @pytest.mark.parametrize(
     ("point", "jobs", "edges"),
     [
@@ -180,7 +214,7 @@ def interrupt(
         ("before commit", 3, 2),
     ],
 )
-def test_precommit_crash(db, point, jobs, edges):
+def test_precommit_crash(db, point, jobs, edges, monkeypatch):
     baseline = read_snapshot(db)
     trace, observed = interrupt(db, CHAIN, point)
     if point != "validation":
@@ -192,7 +226,7 @@ def test_precommit_crash(db, point, jobs, edges):
             == len(baseline["JOB_DEPENDENCY"]) + edges
         )
     assert observed == baseline
-    initialize_database(db)
+    restart(db, monkeypatch)
     assert read_snapshot(db) == baseline
 
 
@@ -210,15 +244,7 @@ def test_postcommit_crash(db, source, status, monkeypatch):
     trace, observed = interrupt(db, source, "after commit")
     assert trace is not None and observed == trace
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("Restart must not replay creation or parse source")
-
-    monkeypatch.setattr(ExecutionStore, "create_pipeline", forbidden)
-    monkeypatch.setattr(store, "initialize_pipeline", forbidden)
-    monkeypatch.setattr(
-        "orchestrator.pipeline.initialization.load_pipeline", forbidden
-    )
-    initialize_database(db)
+    recovered = restart(db, monkeypatch)
     assert read_snapshot(db) == trace
     for table, rows in baseline.items():
         assert trace[table][: len(rows)] == rows
@@ -255,6 +281,34 @@ def test_postcommit_crash(db, source, status, monkeypatch):
             JobStatus.PENDING,
             JobStatus.PENDING,
         ]
+        runner = RunnerId(7)
+        with write_transaction(db) as connection:
+            connection.execute(
+                "INSERT INTO RUNNER VALUES (?, 'linux', '[]', ?)",
+                (runner, CREATED),
+            )
+        for job_id in (a, b, c):
+            ready = [
+                job.job_id
+                for job in recovered.list_pipeline_jobs(stored.pipeline_id)
+                if job.status is JobStatus.QUEUED
+            ]
+            assert ready == [job_id]
+            assert (
+                recovered.claim_job(job_id, runner).decision
+                is CommandDecision.ACCEPTED
+            )
+            result = recovered.report_result(
+                job_id,
+                runner,
+                JobResult(outcome=JobStatus.SUCCESS, exit_code=0),
+                outputs_available=True,
+            )
+            assert result.decision is CommandDecision.ACCEPTED
+        with read_transaction(db) as reader:
+            completed = repository.load(reader, stored.pipeline_id)
+        assert completed.execution.status is PipelineStatus.SUCCESS
+        assert completed.job_ids == stored.job_ids
     elif source == SKIPPED:
         assert state.finished_at == CREATED
         assert all(
@@ -288,7 +342,9 @@ def test_postcommit_crash(db, source, status, monkeypatch):
         ),
     ],
 )
-def test_write_failure_preserves_existing_execution(db, source, event):
+def test_write_failure_preserves_existing_execution(
+    db, source, event, monkeypatch
+):
     baseline = read_snapshot(db)
     with write_transaction(db) as connection:
         connection.execute(f"""CREATE TRIGGER fail_write BEFORE {event}
@@ -299,5 +355,45 @@ def test_write_failure_preserves_existing_execution(db, source, event):
     assert read_snapshot(db) == baseline
     with write_transaction(db) as connection:
         connection.execute("DROP TRIGGER fail_write")
-    initialize_database(db)
+    restart(db, monkeypatch)
     assert read_snapshot(db) == baseline
+
+
+def test_kill_between_recovery_transactions(tmp_path, monkeypatch):
+    path = tmp_path / "orchestrator.db"
+    initial = ExecutionStore.open(path, lambda: CREATED)
+    first = initial.create_pipeline(REVISION, SHORT)
+    second = initial.create_pipeline(REVISION, SHORT)
+    live = initial.create_pipeline(REVISION, CHAIN)
+    runner = RunnerId(1)
+    with write_transaction(path) as connection:
+        connection.execute(
+            "INSERT INTO RUNNER VALUES (?, 'linux', '[]', ?)", (runner, CREATED)
+        )
+    claimed = initial.claim_job(live.job_ids["A"], runner).stored
+
+    trace, observed = interrupt(path, "", "between recoveries")
+    assert trace == observed == read_snapshot(path)
+    with read_transaction(path) as reader:
+        finished = repository.load(reader, first.pipeline_id)
+        assert finished.execution.status is PipelineStatus.TIMED_OUT
+        assert repository.load(reader, second.pipeline_id) == second
+        assert repository.load(reader, live.pipeline_id) == claimed
+
+    recovered = restart(path, monkeypatch)
+    with read_transaction(path) as reader:
+        assert repository.load(reader, first.pipeline_id) == finished
+        assert (
+            repository.load(reader, second.pipeline_id).execution.status
+            is PipelineStatus.TIMED_OUT
+        )
+        assert repository.load(reader, live.pipeline_id) == claimed
+
+    baseline = read_snapshot(path)
+    for _ in range(2):
+        recovered = ExecutionStore.open(path, lambda: CREATED + 5)
+        assert (
+            recovered.claim_job(live.job_ids["A"], runner).decision
+            is CommandDecision.STATE_CONFLICT
+        )
+        assert read_snapshot(path) == baseline
