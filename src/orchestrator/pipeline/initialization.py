@@ -155,7 +155,12 @@ def initialize_pipeline(
     created_at: int,
     default_timeout_seconds: int,
 ) -> InitialPipeline:
-    """Prepare a retrieved pipeline using Unix seconds for all timestamps."""
+    """Prepare an immutable snapshot using Unix seconds for all timestamps.
+
+    Invalid input produces a failed pipeline with an empty graph. A valid
+    graph is retained even when every job is skipped. Persistence must
+    recheck the original deadline before committing queued work.
+    """
     timeout = _TIMEOUT.validate_python(default_timeout_seconds, strict=True)
     try:
         data = load_pipeline(source)

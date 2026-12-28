@@ -1,4 +1,4 @@
-"""Public interface for pipeline validation and initial eligibility."""
+"""Public interface for pipeline validation, eligibility and initialization."""
 
 from .dag import DependencyGraph
 from .eligibility import JobEligibility, TriggerKind, evaluate_eligibility

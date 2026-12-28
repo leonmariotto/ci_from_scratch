@@ -3,6 +3,7 @@ from types import MappingProxyType
 from unittest.mock import patch
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from orchestrator.pipeline import (
@@ -16,7 +17,6 @@ from orchestrator.pipeline import (
     evaluate_eligibility,
     initialize_pipeline,
 )
-from orchestrator.pipeline.loader import load_pipeline
 
 SOURCE = """
 jobs:
@@ -225,7 +225,56 @@ def test_diamond(excluded):
         job.artifacts.__setattr__("paths", ())
 
 
-def test_independent_chain_and_single_decode():
+@pytest.mark.parametrize(
+    ("source", "status", "error"),
+    [
+        (DIAMOND, InitialPipelineStatus.QUEUED, None),
+        (
+            DIAMOND.replace("[push]", "[]", 1),
+            InitialPipelineStatus.FAILED,
+            None,
+        ),
+        (
+            DIAMOND.replace("[B, C]", "[B, missing]"),
+            InitialPipelineStatus.FAILED,
+            "Invalid dependency graph",
+        ),
+        (
+            "jobs: [",
+            InitialPipelineStatus.FAILED,
+            "Invalid pipeline YAML at line 1, column 8",
+        ),
+    ],
+)
+def test_repeatable_initialization(source, status, error):
+    def snapshot():
+        with patch("yaml.load", wraps=yaml.load) as decode:
+            result = initialize(source)
+        decode.assert_called_once()
+        assert decode.call_args.args == (source,)
+        return result
+
+    first, second = snapshot(), snapshot()
+    assert first == second
+    assert first.status is status
+    assert first.validation_error == error
+    assert first.revision == REVISION
+    assert first.source == source
+    assert first.created_at == 1000
+    assert first.timeout_seconds == 120
+    assert first.deadline == 1120
+    assert first.finished_at == (
+        None if status is InitialPipelineStatus.QUEUED else 1000
+    )
+    assert first.graph is not second.graph
+    assert first.jobs is not second.jobs
+    for name, job in first.jobs.items():
+        assert job is not second.jobs[name]
+        if job.artifacts is not None:
+            assert job.artifacts is not second.jobs[name].artifacts
+
+
+def test_independent_chain():
     source = (
         DIAMOND
         + SOURCE.split("jobs:")[1]
@@ -233,18 +282,11 @@ def test_independent_chain_and_single_decode():
   publish: {image: alpine, commands: [], triggers: [push], needs: [build]}
 """
     )
-    with (
-        patch(
-            "orchestrator.pipeline.initialization.load_pipeline",
-            wraps=load_pipeline,
-        ) as decode,
-        patch(
-            "orchestrator.pipeline.initialization.evaluate_eligibility",
-            wraps=evaluate_eligibility,
-        ) as evaluate,
-    ):
+    with patch(
+        "orchestrator.pipeline.initialization.evaluate_eligibility",
+        wraps=evaluate_eligibility,
+    ) as evaluate:
         result = initialize(source)
-    decode.assert_called_once_with(source)
     evaluate.assert_called_once()
     assert tuple(result.jobs) == (
         "A",
