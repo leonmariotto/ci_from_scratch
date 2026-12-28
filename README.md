@@ -4,6 +4,31 @@ Build a CI/CD architecture from scratch. This is an educational project, the
 goal is to understand the components of CI/CD in depth, not only through 
 existing tool configuration.
 
+## Development
+
+Install [uv](https://docs.astral.sh/uv/) and run these commands from the
+repository root. GitHub Actions uses uv 0.14.0.
+
+```sh
+uv sync --locked
+uv run ruff format --check
+uv run ruff check
+uv run pyright
+uv run pytest tests/unit
+```
+
+Pyright checks `src/` and `docs/` in strict mode and `tests/` in standard mode.
+Ruff allows tests to omit type annotations. Run `uv run ruff check --fix`
+and `uv run ruff format` to apply automatic fixes locally.
+
+GitHub Actions runs the checks on pushes. It also regenerates the API 
+documentation and validation coverage matrix and fails on differences. 
+The unit test job runs pytest, which reports statement and
+branch coverage in the terminal and writes both `coverage.xml` and an HTML
+report. Open `htmlcov/index.html` locally or download and extract the
+`unit-coverage` artifact from a successful GitHub Actions test run and open
+the same file inside it.
+
 ## Specifications
 
 - [Architecture](docs/architecture.md) shows how the services interact from

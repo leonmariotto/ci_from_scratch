@@ -1,0 +1,66 @@
+[project]
+name = "ci-from-scratch"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "pydantic>=2,<3",
+    "pyyaml>=6,<7",
+]
+
+[dependency-groups]
+dev = [
+    "pyright",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "types-pyyaml",
+]
+
+[tool.ruff]
+include = [
+    "src/**/*.py",
+    "docs/**/*.py",
+    "tests/**/*.py",
+    "src/**/*.pyi",
+    "tests/**/*.pyi",
+    "pyproject.toml"
+]
+line-length = 80
+
+[tool.ruff.lint]
+select = [
+    "E4",
+    "E7",
+    "E9",
+    "F",
+    "I", # import ordering
+    "UP", # modern python syntax
+    "B", # likely bug and dangerous pattern detection
+    "ANN" # function type annotation
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Test annotations are optional. Keep ANN401 for explicit Any parameters.
+"tests/**/*.py" = ["ANN0", "ANN2"]
+
+[tool.pyright]
+include = ["src", "tests", "docs"]
+extraPaths = ["src"]
+typeCheckingMode = "standard"
+strict = ["src", "docs"]
+pythonVersion = "3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+pythonpath = ["src"]
+addopts = [
+    "--strict-config",
+    "--strict-markers",
+    "--cov",
+    "--cov-report=term-missing",
+    "--cov-report=xml",
+    "--cov-report=html:htmlcov"
+]
+[tool.coverage.run]
+branch = true
+source = ["src"]
