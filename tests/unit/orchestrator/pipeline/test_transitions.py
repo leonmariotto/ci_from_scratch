@@ -16,7 +16,10 @@ from orchestrator.pipeline import (
     initialize_pipeline,
     start_execution,
 )
-from orchestrator.pipeline.transitions import propagate_dependencies
+from orchestrator.pipeline.transitions import (
+    evaluate_pipeline_outcome,
+    propagate_dependencies,
+)
 
 # Declare descendants first so insertion order cannot substitute for DAG order.
 SOURCE = """
@@ -145,3 +148,152 @@ def test_blocked_branch_skips_transitively_while_sibling_runs(diamond, outcome):
     for name in ("root", "left", "right", "independent"):
         assert updated[name] is jobs[name]
     assert propagate_dependencies(graph, updated, now=1010) == updated
+
+
+TWO_JOBS = """
+jobs:
+  A: {image: alpine, commands: [], triggers: [push]}
+  B: {image: alpine, commands: [], triggers: [push]}
+"""
+
+
+def test_unclaimed_pipeline_stays_queued():
+    state = execution(SOURCE)
+    assert state.status is PipelineStatus.QUEUED
+    assert evaluate_pipeline_outcome(state, now=1001) is state
+
+
+@pytest.mark.parametrize(
+    "active", [JobStatus.PENDING, JobStatus.QUEUED, JobStatus.RUNNING]
+)
+def test_failure_waits_for_remaining_work(active):
+    state = execution(TWO_JOBS)
+    jobs = dict(state.jobs)
+    jobs["A"] = replace(jobs["A"], status=JobStatus.FAILED, finished_at=1005)
+    jobs["B"] = replace(jobs["B"], status=active)
+    state = replace(state, jobs=jobs, status=PipelineStatus.RUNNING)
+    assert evaluate_pipeline_outcome(state, now=1006) is state
+    assert state.finished_at is None
+
+
+@pytest.mark.parametrize(
+    "source", ["jobs: [", TWO_JOBS.replace("[push]", "[]")]
+)
+def test_initial_failure_survives_expiry(source):
+    state = execution(source)
+    assert state.status is PipelineStatus.FAILED
+    assert state.finished_at == 1000
+    assert (
+        evaluate_pipeline_outcome(state, now=1200, pipeline_expired=True)
+        is state
+    )
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "cancelled_at", "expired", "expected"),
+    [
+        (
+            JobStatus.FAILED,
+            JobStatus.CANCELLED,
+            None,
+            True,
+            PipelineStatus.TIMED_OUT,
+        ),
+        (
+            JobStatus.FAILED,
+            JobStatus.SUCCESS,
+            None,
+            False,
+            PipelineStatus.FAILED,
+        ),
+        (
+            JobStatus.TIMED_OUT,
+            JobStatus.SUCCESS,
+            None,
+            False,
+            PipelineStatus.FAILED,
+        ),
+        (
+            JobStatus.SKIPPED,
+            JobStatus.SKIPPED,
+            None,
+            False,
+            PipelineStatus.FAILED,
+        ),
+        (
+            JobStatus.FAILED,
+            JobStatus.CANCELLED,
+            1005,
+            False,
+            PipelineStatus.FAILED,
+        ),
+        (
+            JobStatus.TIMED_OUT,
+            JobStatus.CANCELLED,
+            1005,
+            False,
+            PipelineStatus.FAILED,
+        ),
+        (
+            JobStatus.SUCCESS,
+            JobStatus.CANCELLED,
+            1005,
+            False,
+            PipelineStatus.CANCELLED,
+        ),
+        (
+            JobStatus.SUCCESS,
+            JobStatus.SKIPPED,
+            None,
+            False,
+            PipelineStatus.SUCCESS,
+        ),
+        (
+            JobStatus.SUCCESS,
+            JobStatus.SUCCESS,
+            None,
+            False,
+            PipelineStatus.SUCCESS,
+        ),
+    ],
+)
+def test_pipeline_outcome_precedence(a, b, cancelled_at, expired, expected):
+    state = execution(TWO_JOBS)
+    now = 1123 if expired else 1005
+    state = replace(
+        state,
+        status=PipelineStatus.CANCELLING
+        if cancelled_at is not None
+        else PipelineStatus.RUNNING,
+        cancel_requested_at=cancelled_at,
+        jobs={
+            "A": replace(state.jobs["A"], status=a, finished_at=1004),
+            "B": replace(state.jobs["B"], status=b, finished_at=now),
+        },
+    )
+    result = evaluate_pipeline_outcome(state, now=now, pipeline_expired=expired)
+    assert state.finished_at is None
+    assert result.status is expected
+    assert result == replace(state, status=expected, finished_at=now)
+    assert (
+        evaluate_pipeline_outcome(result, now=1200, pipeline_expired=True)
+        is result
+    )
+
+
+def test_unclaimed_pipeline_expiry_after_all_jobs_cancelled():
+    state = execution(TWO_JOBS)
+    jobs = {
+        name: replace(
+            job,
+            status=JobStatus.CANCELLED,
+            error="pipeline_timeout",
+            finished_at=1123,
+        )
+        for name, job in state.jobs.items()
+    }
+    state = replace(state, jobs=jobs)
+    result = evaluate_pipeline_outcome(state, now=1123, pipeline_expired=True)
+    assert result == replace(
+        state, status=PipelineStatus.TIMED_OUT, finished_at=1123
+    )
