@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal, cast
 
@@ -20,19 +19,12 @@ from .errors import (
 from .loader import load_pipeline
 from .parser import validate_document
 from .schema import JobDefinition, Timeout
-
-
-class InitialPipelineStatus(StrEnum):
-    QUEUED = "Queued"
-    FAILED = "Failed"
-
-
-# Shared lifecycle enum will be preferable in the future (after addition of
-# other runtime state).
-class InitialJobStatus(StrEnum):
-    PENDING = "Pending"
-    QUEUED = "Queued"
-    SKIPPED = "Skipped"
+from .status import (
+    InitialJobStatus,
+    InitialPipelineStatus,
+    JobStatus,
+    PipelineStatus,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,9 +43,8 @@ class InitialArtifacts:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class InitialJob:
+class JobConfig:
     name: str
-    status: InitialJobStatus
     image: str = field(repr=False)
     commands: tuple[str, ...] = field(repr=False)
     triggers: tuple[Literal["push"], ...] = field(repr=False)
@@ -62,6 +53,11 @@ class InitialJob:
     env: tuple[str, ...] = field(repr=False)
     artifacts: InitialArtifacts | None = field(repr=False)
     timeout_seconds: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InitialJob(JobConfig):
+    status: InitialJobStatus
     queued_at: int | None
     finished_at: int | None
 
@@ -118,11 +114,11 @@ def _initial_job(
     name: str, job: JobDefinition, eligibility: JobEligibility, created_at: int
 ) -> InitialJob:
     if name in eligibility.ready:
-        status = InitialJobStatus.QUEUED
+        status = JobStatus.QUEUED
     elif name in eligibility.pending:
-        status = InitialJobStatus.PENDING
+        status = JobStatus.PENDING
     elif name in eligibility.skipped:
-        status = InitialJobStatus.SKIPPED
+        status = JobStatus.SKIPPED
     else:
         raise ValueError("Missing eligibility for a validated job")
     artifacts = job.artifacts
@@ -143,8 +139,8 @@ def _initial_job(
         )
         if artifacts
         else None,
-        queued_at=created_at if status is InitialJobStatus.QUEUED else None,
-        finished_at=created_at if status is InitialJobStatus.SKIPPED else None,
+        queued_at=created_at if status is JobStatus.QUEUED else None,
+        finished_at=created_at if status is JobStatus.SKIPPED else None,
     )
 
 
@@ -184,9 +180,7 @@ def initialize_pipeline(
     return InitialPipeline(
         revision=revision,
         source=source,
-        status=InitialPipelineStatus.FAILED
-        if failed
-        else InitialPipelineStatus.QUEUED,
+        status=PipelineStatus.FAILED if failed else PipelineStatus.QUEUED,
         validation_error=validation_error,
         created_at=created_at,
         timeout_seconds=timeout,

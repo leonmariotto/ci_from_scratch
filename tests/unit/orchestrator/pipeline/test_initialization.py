@@ -8,9 +8,9 @@ from pydantic import ValidationError
 
 from orchestrator.pipeline import (
     InitialArtifacts,
-    InitialJobStatus,
-    InitialPipelineStatus,
     JobEligibility,
+    JobStatus,
+    PipelineStatus,
     PipelineValidationError,
     TriggerKind,
     TriggerRevision,
@@ -70,7 +70,7 @@ def test_timeout(prefix, timeout):
 )
 def test_invalid_override(value):
     result = initialize(f"timeout: {value}" + SOURCE)
-    assert result.status is InitialPipelineStatus.FAILED
+    assert result.status is PipelineStatus.FAILED
     assert result.validation_error == "Invalid pipeline schema"
     assert result.deadline == 1120
 
@@ -141,7 +141,7 @@ def test_invalid_pipeline(source, diagnostic, timeout):
     evaluate.assert_not_called()
     assert result.revision == REVISION
     assert result.source == source
-    assert result.status is InitialPipelineStatus.FAILED
+    assert result.status is PipelineStatus.FAILED
     assert result.validation_error == diagnostic
     assert "sentinel" not in repr(result)
     assert result.created_at == result.finished_at == 1000
@@ -160,7 +160,7 @@ def test_uncategorized_validation_error_does_not_expose_message():
     ):
         result = initialize("timeout: 15" + SOURCE)
     assert result.validation_error == "Invalid pipeline configuration"
-    assert result.status is InitialPipelineStatus.FAILED
+    assert result.status is PipelineStatus.FAILED
     assert result.deadline == 1015
     assert not result.jobs
 
@@ -190,9 +190,7 @@ def test_diamond(excluded):
     source = DIAMOND.replace("[push]", "[]", 1) if excluded else DIAMOND
     result = initialize(source)
     assert result.status is (
-        InitialPipelineStatus.FAILED
-        if excluded
-        else InitialPipelineStatus.QUEUED
+        PipelineStatus.FAILED if excluded else PipelineStatus.QUEUED
     )
     assert result.finished_at == (1000 if excluded else None)
     assert result.deadline == 1120
@@ -209,12 +207,12 @@ def test_diamond(excluded):
         assert job.needs == result.graph.predecessors[name]
         state = (job.status, job.queued_at, job.finished_at)
         if excluded or name in ("C", "D"):
-            assert state == (InitialJobStatus.SKIPPED, None, 1000)
+            assert state == (JobStatus.SKIPPED, None, 1000)
         elif name == "A":
-            assert state == (InitialJobStatus.QUEUED, 1000, None)
+            assert state == (JobStatus.QUEUED, 1000, None)
             assert job.commands == ()
         else:
-            assert state == (InitialJobStatus.PENDING, None, None)
+            assert state == (JobStatus.PENDING, None, None)
     job = result.jobs["B"]
     assert job.timeout_seconds == 7
     assert job.commands == ("make",)
@@ -228,20 +226,20 @@ def test_diamond(excluded):
 @pytest.mark.parametrize(
     ("source", "status", "error"),
     [
-        (DIAMOND, InitialPipelineStatus.QUEUED, None),
+        (DIAMOND, PipelineStatus.QUEUED, None),
         (
             DIAMOND.replace("[push]", "[]", 1),
-            InitialPipelineStatus.FAILED,
+            PipelineStatus.FAILED,
             None,
         ),
         (
             DIAMOND.replace("[B, C]", "[B, missing]"),
-            InitialPipelineStatus.FAILED,
+            PipelineStatus.FAILED,
             "Invalid dependency graph",
         ),
         (
             "jobs: [",
-            InitialPipelineStatus.FAILED,
+            PipelineStatus.FAILED,
             "Invalid pipeline YAML at line 1, column 8",
         ),
     ],
@@ -264,7 +262,7 @@ def test_repeatable_initialization(source, status, error):
     assert first.timeout_seconds == 120
     assert first.deadline == 1120
     assert first.finished_at == (
-        None if status is InitialPipelineStatus.QUEUED else 1000
+        None if status is PipelineStatus.QUEUED else 1000
     )
     assert first.graph is not second.graph
     assert first.jobs is not second.jobs
@@ -297,9 +295,9 @@ def test_independent_chain():
         "build",
         "publish",
     )
-    assert result.jobs["Build"].status is InitialJobStatus.QUEUED
-    assert result.jobs["build"].status is InitialJobStatus.PENDING
-    assert result.jobs["publish"].status is InitialJobStatus.PENDING
+    assert result.jobs["Build"].status is JobStatus.QUEUED
+    assert result.jobs["build"].status is JobStatus.PENDING
+    assert result.jobs["publish"].status is JobStatus.PENDING
     assert result.graph.predecessors["publish"] == ("build",)
     assert result.graph.dependents == {
         "A": ("B", "C"),
@@ -326,7 +324,7 @@ def test_missing_eligibility_is_an_internal_error():
 def test_acceptance_example():
     source = DIAMOND.replace("triggers: [], needs: [A]", "triggers: []")
     queued = initialize(source)
-    assert queued.status is InitialPipelineStatus.QUEUED
+    assert queued.status is PipelineStatus.QUEUED
     assert queued.deadline == 1120
     assert [job.status for job in queued.jobs.values()] == [
         "Queued",
@@ -343,15 +341,13 @@ def test_acceptance_example():
 
     excluded = source.replace("[push]", "[]", 1)
     skipped = initialize(excluded)
-    assert skipped.status is InitialPipelineStatus.FAILED
+    assert skipped.status is PipelineStatus.FAILED
     assert skipped.validation_error is None
     assert skipped.graph == queued.graph
     assert len(skipped.jobs) == 4
-    assert all(
-        job.status is InitialJobStatus.SKIPPED for job in skipped.jobs.values()
-    )
+    assert all(job.status is JobStatus.SKIPPED for job in skipped.jobs.values())
 
     invalid = initialize(excluded.replace("[B, C]", "[B, missing]"))
-    assert invalid.status is InitialPipelineStatus.FAILED
+    assert invalid.status is PipelineStatus.FAILED
     assert invalid.validation_error
     assert not invalid.jobs and not invalid.graph.predecessors
