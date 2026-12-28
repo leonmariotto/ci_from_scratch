@@ -13,6 +13,7 @@ from .eligibility import JobEligibility, TriggerKind, evaluate_eligibility
 from .errors import (
     DuplicateKeyError,
     PipelineGraphError,
+    PipelineSchemaError,
     PipelineSyntaxError,
     PipelineValidationError,
 )
@@ -108,7 +109,9 @@ def _diagnostic(error: PipelineValidationError) -> str:
         return message
     if isinstance(error, PipelineGraphError):
         return "Invalid dependency graph"
-    return "Invalid pipeline schema"
+    if isinstance(error, PipelineSchemaError):
+        return "Invalid pipeline schema"
+    return "Invalid pipeline configuration"
 
 
 def _initial_job(
@@ -118,8 +121,10 @@ def _initial_job(
         status = InitialJobStatus.QUEUED
     elif name in eligibility.pending:
         status = InitialJobStatus.PENDING
-    else:
+    elif name in eligibility.skipped:
         status = InitialJobStatus.SKIPPED
+    else:
+        raise ValueError("Missing eligibility for a validated job")
     artifacts = job.artifacts
     return InitialJob(
         name=name,

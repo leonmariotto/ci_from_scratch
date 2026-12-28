@@ -9,8 +9,11 @@ from orchestrator.pipeline import (
     InitialArtifacts,
     InitialJobStatus,
     InitialPipelineStatus,
+    JobEligibility,
+    PipelineValidationError,
     TriggerKind,
     TriggerRevision,
+    evaluate_eligibility,
     initialize_pipeline,
 )
 from orchestrator.pipeline.loader import load_pipeline
@@ -79,14 +82,22 @@ def test_bad_service_default(default):
 
 
 @pytest.mark.parametrize(
-    ("source", "category", "timeout"),
+    ("source", "diagnostic", "timeout"),
     [
         ("", "Invalid pipeline YAML", 120),
-        ("timeout: 15\njobs: [", "Invalid pipeline YAML at line", 120),
-        ("timeout: 15\ntimeout: 30" + SOURCE, "Duplicate YAML key", 120),
+        (
+            "timeout: 15\njobs: [",
+            "Invalid pipeline YAML at line 2, column 8",
+            120,
+        ),
+        (
+            "timeout: 15\ntimeout: 30" + SOURCE,
+            "Duplicate YAML key at line 2, column 1",
+            120,
+        ),
         (
             "timeout: 15" + SOURCE.replace("build:", "Build:"),
-            "Duplicate YAML key",
+            "Duplicate YAML key at line 4, column 3",
             120,
         ),
         (
@@ -108,6 +119,12 @@ def test_bad_service_default(default):
             15,
         ),
         (
+            SOURCE
+            + "  loop: {image: alpine, commands: [], triggers: [push], needs: [loop]}",
+            "Invalid dependency graph",
+            120,
+        ),
+        (
             SOURCE.replace("KEY=sentinel", "&var sentinel").replace(
                 "[Build]", "[*var]"
             ),
@@ -116,7 +133,7 @@ def test_bad_service_default(default):
         ),
     ],
 )
-def test_invalid_pipeline(source, category, timeout):
+def test_invalid_pipeline(source, diagnostic, timeout):
     with patch(
         "orchestrator.pipeline.initialization.evaluate_eligibility"
     ) as evaluate:
@@ -125,9 +142,7 @@ def test_invalid_pipeline(source, category, timeout):
     assert result.revision == REVISION
     assert result.source == source
     assert result.status is InitialPipelineStatus.FAILED
-    assert result.validation_error and result.validation_error.startswith(
-        category
-    )
+    assert result.validation_error == diagnostic
     assert "sentinel" not in repr(result)
     assert result.created_at == result.finished_at == 1000
     assert result.timeout_seconds == timeout
@@ -136,6 +151,18 @@ def test_invalid_pipeline(source, category, timeout):
     assert not result.graph.predecessors
     assert not result.graph.dependents
     assert not result.graph.topological_order
+
+
+def test_uncategorized_validation_error_does_not_expose_message():
+    with patch(
+        "orchestrator.pipeline.initialization.validate_document",
+        side_effect=PipelineValidationError("KEY=sentinel"),
+    ):
+        result = initialize("timeout: 15" + SOURCE)
+    assert result.validation_error == "Invalid pipeline configuration"
+    assert result.status is InitialPipelineStatus.FAILED
+    assert result.deadline == 1015
+    assert not result.jobs
 
 
 def test_unexpected_error_propagates():
@@ -199,14 +226,59 @@ def test_diamond(excluded):
 
 
 def test_independent_chain_and_single_decode():
-    with patch(
-        "orchestrator.pipeline.initialization.load_pipeline",
-        wraps=load_pipeline,
-    ) as decode:
-        result = initialize(DIAMOND + SOURCE.split("jobs:")[1])
-    decode.assert_called_once()
+    source = (
+        DIAMOND
+        + SOURCE.split("jobs:")[1]
+        + """
+  publish: {image: alpine, commands: [], triggers: [push], needs: [build]}
+"""
+    )
+    with (
+        patch(
+            "orchestrator.pipeline.initialization.load_pipeline",
+            wraps=load_pipeline,
+        ) as decode,
+        patch(
+            "orchestrator.pipeline.initialization.evaluate_eligibility",
+            wraps=evaluate_eligibility,
+        ) as evaluate,
+    ):
+        result = initialize(source)
+    decode.assert_called_once_with(source)
+    evaluate.assert_called_once()
+    assert tuple(result.jobs) == (
+        "A",
+        "B",
+        "C",
+        "D",
+        "Build",
+        "build",
+        "publish",
+    )
     assert result.jobs["Build"].status is InitialJobStatus.QUEUED
     assert result.jobs["build"].status is InitialJobStatus.PENDING
+    assert result.jobs["publish"].status is InitialJobStatus.PENDING
+    assert result.graph.predecessors["publish"] == ("build",)
+    assert result.graph.dependents == {
+        "A": ("B", "C"),
+        "B": ("D",),
+        "C": ("D",),
+        "D": (),
+        "Build": ("build",),
+        "build": ("publish",),
+        "publish": (),
+    }
+
+
+def test_missing_eligibility_is_an_internal_error():
+    with (
+        patch(
+            "orchestrator.pipeline.initialization.evaluate_eligibility",
+            return_value=JobEligibility(frozenset(), frozenset(), frozenset()),
+        ),
+        pytest.raises(ValueError, match="Missing eligibility"),
+    ):
+        initialize()
 
 
 def test_acceptance_example():
