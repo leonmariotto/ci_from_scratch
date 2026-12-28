@@ -13,6 +13,7 @@ from .execution import (
     FailureReason,
     JobAssignment,
     JobExecution,
+    JobResult,
     PipelineExecution,
     RunnerId,
     start_execution,
@@ -38,6 +39,7 @@ from .transitions import (
     advance_time,
     claim_job,
     reconcile_execution,
+    report_result,
 )
 
 __all__ = [
@@ -56,6 +58,7 @@ __all__ = [
     "JobDefinition",
     "JobEligibility",
     "JobExecution",
+    "JobResult",
     "JobStatus",
     "PipelineConfig",
     "PipelineExecution",
@@ -74,5 +77,6 @@ __all__ = [
     "initialize_pipeline",
     "parse_pipeline",
     "reconcile_execution",
+    "report_result",
     "start_execution",
 ]

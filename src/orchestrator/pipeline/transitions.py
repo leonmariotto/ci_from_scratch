@@ -7,7 +7,13 @@ from types import MappingProxyType
 from typing import NamedTuple
 
 from .dag import DependencyGraph
-from .execution import JobAssignment, JobExecution, PipelineExecution, RunnerId
+from .execution import (
+    JobAssignment,
+    JobExecution,
+    JobResult,
+    PipelineExecution,
+    RunnerId,
+)
 from .status import JobStatus, PipelineStatus
 
 _ACTIVE_PIPELINES = (PipelineStatus.QUEUED, PipelineStatus.RUNNING)
@@ -130,6 +136,11 @@ class CommandDecision(Enum):
     ACCEPTED = auto()
     UNKNOWN_JOB = auto()
     STATE_CONFLICT = auto()
+    INVALID_RESULT = auto()
+    WRONG_RUNNER = auto()
+    MISSING_OUTPUTS = auto()
+    IDENTICAL_RETRY = auto()
+    RESULT_CONFLICT = auto()
 
 
 class CommandResult(NamedTuple):
@@ -164,3 +175,61 @@ def claim_job(
         state, status=PipelineStatus.RUNNING, jobs={**state.jobs, name: claimed}
     )
     return CommandResult(updated, CommandDecision.ACCEPTED)
+
+
+def report_result(
+    state: PipelineExecution,
+    name: str,
+    runner_id: RunnerId,
+    result: JobResult,
+    *,
+    outputs_available: bool,
+    now: int,
+) -> CommandResult:
+    """Record a first result or acknowledge an exact retry by the assignee."""
+    state = advance_time(state, now=now)
+    job = state.jobs.get(name)
+    if job is None:
+        return CommandResult(state, CommandDecision.UNKNOWN_JOB)
+    if not result.is_valid():
+        return CommandResult(state, CommandDecision.INVALID_RESULT)
+    if job.assignment is None:
+        return CommandResult(state, CommandDecision.STATE_CONFLICT)
+    if job.assignment.runner_id != runner_id:
+        return CommandResult(state, CommandDecision.WRONG_RUNNER)
+
+    if job.result_received:
+        original = JobResult(
+            outcome=job.status,
+            failure_reason=job.failure_reason,
+            exit_code=job.exit_code,
+            error=job.error,
+        )
+        decision = (
+            CommandDecision.IDENTICAL_RETRY
+            if result == original
+            else CommandDecision.RESULT_CONFLICT
+        )
+        return CommandResult(state, decision)
+
+    if (
+        state.status is not PipelineStatus.RUNNING
+        or job.status is not JobStatus.RUNNING
+    ):
+        return CommandResult(state, CommandDecision.STATE_CONFLICT)
+    if result.outcome is JobStatus.SUCCESS and not outputs_available:
+        return CommandResult(state, CommandDecision.MISSING_OUTPUTS)
+
+    finished = replace(
+        job,
+        status=result.outcome,
+        failure_reason=result.failure_reason,
+        exit_code=result.exit_code,
+        error=result.error,
+        result_received=True,
+        finished_at=now,
+    )
+    updated = replace(state, jobs={**state.jobs, name: finished})
+    return CommandResult(
+        _reconcile_jobs(updated, now=now), CommandDecision.ACCEPTED
+    )

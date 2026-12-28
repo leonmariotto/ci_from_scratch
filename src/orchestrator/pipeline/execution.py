@@ -90,3 +90,37 @@ def start_execution(initial: InitialPipeline) -> PipelineExecution:
         jobs=jobs,
         graph=initial.graph,
     )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class JobResult:
+    """Runner report with omitted optional fields normalized to None."""
+
+    outcome: JobStatus
+    failure_reason: FailureReason | None = None
+    exit_code: int | None = None
+    error: str | None = field(default=None, repr=False)
+
+    def is_valid(self) -> bool:
+        # bool is an int subclass but is never an executor exit code.
+        if self.exit_code is not None and type(self.exit_code) is not int:
+            return False
+        if self.outcome is JobStatus.SUCCESS:
+            return self.failure_reason is None and self.exit_code == 0
+        if self.outcome is JobStatus.TIMED_OUT:
+            return self.failure_reason is None
+        if self.outcome is not JobStatus.FAILED:
+            return False
+
+        if self.failure_reason is FailureReason.EXECUTOR_FAILED:
+            return self.exit_code is not None and self.exit_code != 0
+        if self.failure_reason in (
+            FailureReason.SOURCE_FETCH_ERROR,
+            FailureReason.DEPENDENCY_ERROR,
+        ):
+            return self.exit_code is None
+        return self.failure_reason in (
+            FailureReason.INTERNAL_ERROR,
+            FailureReason.BACKEND_ERROR,
+            FailureReason.ARTIFACT_ERROR,
+        )
