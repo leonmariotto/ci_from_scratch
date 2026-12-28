@@ -76,8 +76,9 @@ class ExecutionStore:
         default_timeout_seconds: int = 10800,
     ) -> Self:
         """Startup entry point. Return only after all recovery writes commit."""
+        timeout = pipeline.validate_timeout(default_timeout_seconds)
         initialize_database(path)
-        store = cls(path, clock, default_timeout_seconds)
+        store = cls(path, clock, timeout)
         store.recover()
         return store
 

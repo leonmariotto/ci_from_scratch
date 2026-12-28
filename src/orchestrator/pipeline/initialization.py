@@ -82,11 +82,16 @@ class InitialPipeline:
 _TIMEOUT: TypeAdapter[int] = TypeAdapter(Timeout)
 
 
+def validate_timeout(value: object) -> int:
+    """Validate a timeout in seconds without coercing other input types."""
+    return _TIMEOUT.validate_python(value, strict=True)
+
+
 def _effective_timeout(data: object, default: int) -> int:
     if isinstance(data, dict) and "timeout" in data:
         value = cast(dict[object, object], data)["timeout"]
         try:
-            return _TIMEOUT.validate_python(value, strict=True)
+            return validate_timeout(value)
         except ValidationError:
             # Full schema validation still rejects the invalid override.
             return default
@@ -157,7 +162,7 @@ def initialize_pipeline(
     graph is retained even when every job is skipped. Persistence must
     recheck the original deadline before committing queued work.
     """
-    timeout = _TIMEOUT.validate_python(default_timeout_seconds, strict=True)
+    timeout = validate_timeout(default_timeout_seconds)
     try:
         data = load_pipeline(source)
         timeout = _effective_timeout(data, timeout)

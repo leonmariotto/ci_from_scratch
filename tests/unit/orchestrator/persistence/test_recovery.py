@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from pydantic import ValidationError
 
 from orchestrator.persistence import (
     ExecutionStore,
@@ -197,3 +198,31 @@ def test_corrupt_active_execution_aborts_startup_without_exposing_config(
         ExecutionStore.open(db, lambda: 101)
     assert "sentinel" not in str(error.value)
     assert "sentinel" not in caplog.text
+
+
+@pytest.mark.parametrize("timeout", [0, -1, 2**32, True, 1.0, "10800", None])
+def test_invalid_default_prevents_database_creation(tmp_path, timeout):
+    path = tmp_path / "orchestrator.db"
+    with pytest.raises(ValidationError):
+        ExecutionStore.open(path, lambda: 100, default_timeout_seconds=timeout)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("timeout", [1, 2**32 - 1])
+def test_startup_accepts_default_timeout_boundaries(tmp_path, timeout):
+    store = ExecutionStore.open(
+        tmp_path / "orchestrator.db",
+        lambda: 100,
+        default_timeout_seconds=timeout,
+    )
+    run = store.create_pipeline(REVISION, SINGLE.removeprefix("timeout: 30\n"))
+    assert run.execution.deadline == 100 + timeout
+
+
+def test_invalid_default_prevents_recovery_of_overdue_pipeline(db):
+    run = ExecutionStore(db, lambda: 100).create_pipeline(REVISION, SINGLE)
+    clock = Mock(return_value=200)
+    with pytest.raises(ValidationError):
+        ExecutionStore.open(db, clock, default_timeout_seconds=2**32)
+    clock.assert_not_called()
+    assert load(db, run) == run

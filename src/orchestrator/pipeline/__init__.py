@@ -24,6 +24,7 @@ from .initialization import (
     InitialPipeline,
     TriggerRevision,
     initialize_pipeline,
+    validate_timeout,
 )
 from .parser import ValidatedPipeline, parse_pipeline
 from .schema import ArtifactConfig, JobDefinition, PipelineConfig
@@ -81,4 +82,5 @@ __all__ = [
     "reconcile_execution",
     "report_result",
     "start_execution",
+    "validate_timeout",
 ]
