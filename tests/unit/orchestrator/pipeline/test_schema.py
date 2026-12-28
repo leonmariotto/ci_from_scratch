@@ -274,3 +274,19 @@ def test_artifact_retention(duration, seconds):
 def test_invalid_artifact_retention(duration):
     with pytest.raises(ValidationError):
         ArtifactConfig.model_validate({"paths": ["out"], "expire_in": duration})
+
+
+@pytest.mark.parametrize("digits", [8, 9, 10, 4301])
+def test_long_retention_seconds(digits):
+    duration = "1" + "0" * (digits - 1)
+    artifacts = ArtifactConfig(paths=["out"], expire_in=duration)
+    assert artifacts.expire_in_seconds == 10 ** (digits - 1)
+    assert artifacts.model_dump() == {"paths": ["out"], "expire_in": duration}
+
+
+@pytest.mark.parametrize(("suffix", "seconds"), [("", 1), ("d", 86400)])
+def test_retention_with_many_leading_zeros(suffix, seconds):
+    artifacts = ArtifactConfig(
+        paths=["out"], expire_in="0" * 4300 + "1" + suffix
+    )
+    assert artifacts.expire_in_seconds == seconds

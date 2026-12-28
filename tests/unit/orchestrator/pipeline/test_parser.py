@@ -1,3 +1,5 @@
+import traceback
+
 import pytest
 
 from orchestrator.pipeline import (
@@ -127,7 +129,9 @@ def test_invalid_pipeline(source, category, context):
     assert context in str(error.value)
 
 
-@pytest.mark.parametrize("value", ["0", '"600"', "3h", "1.5", "true", "-1"])
+@pytest.mark.parametrize(
+    "value", ["0", '!!int "5"', "!!int '5'", '"600"', "3h", "1.5", "true", "-1"]
+)
 @pytest.mark.parametrize(
     ("indent", "path"), [("", "timeout"), ("    ", "jobs.A.timeout")]
 )
@@ -156,3 +160,49 @@ def test_independent_calls():
     assert second.config.jobs["A"].commands == []
     assert second.config.jobs["A"].needs == []
     assert second.graph.predecessors == {"A": ()}
+
+
+@pytest.mark.parametrize("tag", ["bool", "timestamp"])
+def test_invalid_tagged_scalar_hides_input(tag):
+    source = f"{JOB}    timeout: !!{tag} private-sentinel"
+    with pytest.raises(PipelineSyntaxError) as error:
+        parse_pipeline(source)
+    assert "private-sentinel" not in "".join(
+        traceback.format_exception(error.value)
+    )
+
+
+@pytest.mark.parametrize("value", ["5", "!!int 5"])
+def test_plain_integer_timeouts(value):
+    config = parse_pipeline(
+        f"timeout: {value}\n{JOB}    timeout: {value}"
+    ).config
+    assert config.timeout == config.jobs["A"].timeout == 5
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        '<<: {timeout: !!int "5"}',
+        'tags: [!!int "5"]',
+    ],
+)
+def test_tagged_integer_in_job(field):
+    with pytest.raises(PipelineSchemaError):
+        parse_pipeline(JOB + "    " + field)
+
+
+def test_long_retention():
+    duration = "0" * 4300 + "1d"
+    pipeline = parse_pipeline(
+        JOB + f'    artifacts: {{paths: [out], expire_in: "{duration}"}}'
+    )
+    artifacts = pipeline.config.jobs["A"].artifacts
+    assert artifacts is not None
+    assert artifacts.expire_in_seconds == 86400
+
+
+def test_aliased_timeout():
+    source = JOB + '    timeout: &seconds !!int "5"\ntimeout: *seconds'
+    with pytest.raises(PipelineSchemaError, match="jobs.A.timeout"):
+        parse_pipeline(source)

@@ -1,8 +1,10 @@
 """Decode pipeline YAML without exposing source excerpts in diagnostics."""
 
+from datetime import date
+
 import yaml
 from yaml.error import Mark, MarkedYAMLError
-from yaml.nodes import MappingNode
+from yaml.nodes import MappingNode, ScalarNode
 
 from .errors import DuplicateKeyError, PipelineSyntaxError
 
@@ -33,11 +35,47 @@ class _PipelineLoader(yaml.SafeLoader):
             seen.add(value)
 
 
+class QuotedInteger(int):
+    """Preserve YAML quote style while retaining integer key equality."""
+
+
+def _integer(loader: _PipelineLoader, node: ScalarNode) -> int:
+    value = loader.construct_yaml_int(node)
+    return QuotedInteger(value) if node.style in ("'", '"') else value
+
+
+def _invalid_scalar(node: ScalarNode) -> PipelineSyntaxError:
+    mark = node.start_mark
+    return PipelineSyntaxError(
+        "Invalid pipeline YAML", line=mark.line + 1, column=mark.column + 1
+    )
+
+
+def _boolean(loader: _PipelineLoader, node: ScalarNode) -> bool:
+    try:
+        return loader.construct_yaml_bool(node)
+    except KeyError:
+        raise _invalid_scalar(node) from None
+
+
+def _timestamp(loader: _PipelineLoader, node: ScalarNode) -> date:
+    try:
+        return loader.construct_yaml_timestamp(node)
+    except AttributeError:
+        # PyYAML calls groupdict() even when its timestamp regex fails.
+        raise _invalid_scalar(node) from None
+
+
+_PipelineLoader.add_constructor("tag:yaml.org,2002:int", _integer)
+_PipelineLoader.add_constructor("tag:yaml.org,2002:bool", _boolean)
+_PipelineLoader.add_constructor("tag:yaml.org,2002:timestamp", _timestamp)
+
+
 def load_pipeline(source: str) -> object:
     """Return decoded data for subsequent schema validation."""
     try:
         data: object = yaml.load(source, Loader=_PipelineLoader)
-    except DuplicateKeyError:
+    except PipelineSyntaxError:
         raise
     except MarkedYAMLError as exc:
         mark = exc.problem_mark or exc.context_mark

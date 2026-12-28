@@ -1,4 +1,5 @@
 import traceback
+from datetime import date
 
 import pytest
 import yaml
@@ -111,3 +112,22 @@ def test_diagnostics_omit_source(source):
         load_pipeline(source)
     assert error.value.line is not None
     assert "secret" not in "".join(traceback.format_exception(error.value))
+
+
+@pytest.mark.parametrize("tag", ["bool", "timestamp"])
+def test_invalid_tagged_scalar(tag):
+    with pytest.raises(PipelineSyntaxError) as error:
+        load_pipeline(f"jobs:\n  A: !!{tag} invalid")
+    assert (error.value.line, error.value.column) == (2, 6)
+
+
+def test_valid_tagged_scalars():
+    assert load_pipeline("[!!bool true, !!timestamp 2025-01-02]") == [
+        True,
+        date(2025, 1, 2),
+    ]
+
+
+def test_tagged_integer_key_identity():
+    with pytest.raises(DuplicateKeyError):
+        load_pipeline('1: a\n!!int "1": b')
