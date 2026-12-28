@@ -69,7 +69,8 @@ dependency condition immediately.
   (including a nonzero exit code) or a definitive failure to upload a required
   output. A runner-reported timeout or a deadline reached without an accepted
   result shall take precedence over `Failed` and result in `TimedOut`
-  (SWE-012).
+  (SWE-012). The software shall reject a result with a non-null exit code
+  unless the code is an integer from 0 through 4,294,967,295 inclusive.
 - **SWE-014** For each job that produced logs, the software shall keep the
   successfully received execution log available for download after the job
   reaches `Success`, `Failed`, `Cancelled`, or `TimedOut`. The log shall

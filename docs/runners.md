@@ -235,12 +235,13 @@ the [JobResult](orchestrator-openapi.md#jobresult) sent to the orchestrator.
 ### Failure reasons
 
 Preserve the executor's actual `exit_code` whenever available, even if
-artifact handling fails. Use null if no exit code is available.
+artifact handling fails. Report an integer from 0 through 4,294,967,295
+inclusive when available. Use null if no exit code is available.
 Set `failure_reason` to one of these strings for `Failed` and null otherwise.
 
 | Failure reason | Meaning |
 |---|---|
-| `EXECUTOR_FAILED` | Executor exited with a non-zero code. |
+| `EXECUTOR_FAILED` | Executor exited with a positive code. |
 | `INTERNAL_ERROR` | Unexpected runner error. |
 | `BACKEND_ERROR` | Invalid job specification or backend startup or execution failure. |
 | `SOURCE_FETCH_ERROR` | Repository fetch or checkout of the assigned commit failed. |

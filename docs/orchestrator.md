@@ -386,6 +386,9 @@ Never roll back or requeue an assignment because delivery failed.
   temporary files without replacing the archive or changing publication metadata.
   Return 409 for different bytes or a terminal or expired job.
 - **Results.** Validate the [failure reason](runners.md#failure-reasons) against the outcome.
+  A non-null `exit_code` must be an integer from 0 through 4,294,967,295
+  inclusive. Return 422 for invalid codes without accepting the result.
+  Success requires zero and `EXECUTOR_FAILED` requires a positive code.
   Initialize `JOB.result_received` to false. On first acceptance,
   atomically set it to true and persist the outcome as job status,
   failure reason, exit code and error. Treat omitted optional fields as null.

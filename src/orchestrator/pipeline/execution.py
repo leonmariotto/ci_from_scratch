@@ -11,6 +11,7 @@ from .initialization import InitialPipeline, JobConfig, TriggerRevision
 from .status import JobStatus, PipelineStatus
 
 RunnerId = NewType("RunnerId", int)
+_MAX_EXIT_CODE = 2**32 - 1
 
 
 class FailureReason(StrEnum):
@@ -103,7 +104,10 @@ class JobResult:
 
     def is_valid(self) -> bool:
         # bool is an int subclass but is never an executor exit code.
-        if self.exit_code is not None and type(self.exit_code) is not int:
+        if self.exit_code is not None and (
+            type(self.exit_code) is not int
+            or not 0 <= self.exit_code <= _MAX_EXIT_CODE
+        ):
             return False
         if self.outcome is JobStatus.SUCCESS:
             return self.failure_reason is None and self.exit_code == 0

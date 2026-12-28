@@ -61,20 +61,32 @@ def running() -> PipelineExecution:
     ("outcome", "reason", "valid_codes"),
     [
         (JobStatus.SUCCESS, None, (0,)),
-        (JobStatus.TIMED_OUT, None, (None, 0, 1, -1)),
-        (JobStatus.FAILED, FailureReason.EXECUTOR_FAILED, (1, -1)),
+        (JobStatus.TIMED_OUT, None, (None, 0, 1, 2**32 - 1)),
+        (JobStatus.FAILED, FailureReason.EXECUTOR_FAILED, (1, 2**32 - 1)),
         (JobStatus.FAILED, FailureReason.SOURCE_FETCH_ERROR, (None,)),
         (JobStatus.FAILED, FailureReason.DEPENDENCY_ERROR, (None,)),
-        (JobStatus.FAILED, FailureReason.INTERNAL_ERROR, (None, 0, 1, -1)),
-        (JobStatus.FAILED, FailureReason.BACKEND_ERROR, (None, 0, 1, -1)),
-        (JobStatus.FAILED, FailureReason.ARTIFACT_ERROR, (None, 0, 1, -1)),
+        (
+            JobStatus.FAILED,
+            FailureReason.INTERNAL_ERROR,
+            (None, 0, 1, 2**32 - 1),
+        ),
+        (
+            JobStatus.FAILED,
+            FailureReason.BACKEND_ERROR,
+            (None, 0, 1, 2**32 - 1),
+        ),
+        (
+            JobStatus.FAILED,
+            FailureReason.ARTIFACT_ERROR,
+            (None, 0, 1, 2**32 - 1),
+        ),
         (JobStatus.FAILED, None, ()),
         (JobStatus.SUCCESS, FailureReason.INTERNAL_ERROR, ()),
         (JobStatus.TIMED_OUT, FailureReason.EXECUTOR_FAILED, ()),
         (JobStatus.CANCELLED, None, ()),
     ],
 )
-@pytest.mark.parametrize("code", [None, 0, 1, -1])
+@pytest.mark.parametrize("code", [None, -1, 0, 1, 2**32 - 1, 2**32])
 def test_result_combinations(outcome, reason, valid_codes, code):
     result = JobResult(outcome=outcome, failure_reason=reason, exit_code=code)
     assert result.is_valid() is (code in valid_codes)

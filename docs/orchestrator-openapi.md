@@ -237,7 +237,7 @@ Get runner information
 | `name` | `string` | Yes |  |
 | `status` | `string` | Yes | Allowed: `Pending`, `Queued`, `Running`, `Success`, `Failed`, `TimedOut`, `Skipped`, `Cancelled` |
 | `failure_reason` | `string` or `null` | No | [Failure reason](runners.md#failure-reasons) required for Failed and null otherwise. Allowed: `EXECUTOR_FAILED`, `INTERNAL_ERROR`, `BACKEND_ERROR`, `SOURCE_FETCH_ERROR`, `DEPENDENCY_ERROR`, `ARTIFACT_ERROR`, `null` |
-| `exit_code` | `integer` or `null` | No | Executor exit code when available |
+| `exit_code` | `integer` or `null` | No | Executor exit code from 0 through 4,294,967,295 inclusive when available |
 | `runner` | [RunnerSummary](#runnersummary) | No |  |
 
 ### ClaimRequest
@@ -284,13 +284,13 @@ An omitted failure reason or exit code counts as null.
 | Outcome | Failure reason | Exit code |
 | --- | --- | --- |
 | `Success` | null | 0 |
-| `Failed` | `EXECUTOR_FAILED` | Nonzero |
-| `Failed` | `INTERNAL_ERROR` | Any or null |
-| `Failed` | `BACKEND_ERROR` | Any or null |
+| `Failed` | `EXECUTOR_FAILED` | 1 through 4,294,967,295 |
+| `Failed` | `INTERNAL_ERROR` | 0 through 4,294,967,295 or null |
+| `Failed` | `BACKEND_ERROR` | 0 through 4,294,967,295 or null |
 | `Failed` | `SOURCE_FETCH_ERROR` | null |
 | `Failed` | `DEPENDENCY_ERROR` | null |
-| `Failed` | `ARTIFACT_ERROR` | Any or null |
-| `TimedOut` | null | Any or null |
+| `Failed` | `ARTIFACT_ERROR` | 0 through 4,294,967,295 or null |
+| `TimedOut` | null | 0 through 4,294,967,295 or null |
 
 | Field | Type | Required | Details |
 | --- | --- | --- | --- |
@@ -298,7 +298,7 @@ An omitted failure reason or exit code counts as null.
 | `job_id` | `integer` | Yes | Must match the path ID |
 | `outcome` | `string` | Yes | Allowed: `Success`, `Failed`, `TimedOut` |
 | `failure_reason` | `string` or `null` | No | [Failure reason](runners.md#failure-reasons) required for Failed and null otherwise. Allowed: `EXECUTOR_FAILED`, `INTERNAL_ERROR`, `BACKEND_ERROR`, `SOURCE_FETCH_ERROR`, `DEPENDENCY_ERROR`, `ARTIFACT_ERROR`, `null` |
-| `exit_code` | `integer` or `null` | No | Executor exit code when available |
+| `exit_code` | `integer` or `null` | No | Executor exit code from 0 through 4,294,967,295 inclusive when available |
 | `error` | `string` or `null` | No |  |
 
 ### LogChunk

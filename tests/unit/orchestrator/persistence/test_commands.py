@@ -443,3 +443,25 @@ def test_already_cancelling_pipeline_does_not_expire(db):
         before = repository.load(connection, run.pipeline_id)
     assert at(db, 150).advance_time(run.pipeline_id) == before
     assert_persisted(db, before)
+
+
+@pytest.mark.parametrize("code", [2**32, 2**100])
+def test_oversized_exit_code_rejected_before_storage_then_valid_retry(db, code):
+    job_id = create(db, SINGLE).job_ids["A"]
+    running = at(db, 101).claim_job(job_id, RUNNER).stored
+    rejected = at(db, 102).report_result(
+        job_id, RUNNER, replace(FAILURE, exit_code=code), outputs_available=True
+    )
+    assert rejected.decision is Decision.INVALID_RESULT
+    assert_persisted(db, running)
+
+    maximum = 2**32 - 1
+    accepted = at(db, 103).report_result(
+        job_id,
+        RUNNER,
+        replace(FAILURE, exit_code=maximum),
+        outputs_available=True,
+    )
+    assert accepted.decision is Decision.ACCEPTED
+    assert_persisted(db, accepted.stored)
+    assert at(db, 104).get_job(job_id).exit_code == maximum
