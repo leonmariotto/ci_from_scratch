@@ -1,6 +1,7 @@
-"""Public interface for pipeline validation."""
+"""Public interface for pipeline validation and initial eligibility."""
 
 from .dag import DependencyGraph
+from .eligibility import JobEligibility, TriggerKind, evaluate_eligibility
 from .errors import (
     DuplicateKeyError,
     PipelineGraphError,
@@ -16,11 +17,14 @@ __all__ = [
     "DependencyGraph",
     "DuplicateKeyError",
     "JobDefinition",
+    "JobEligibility",
     "PipelineConfig",
     "PipelineGraphError",
     "PipelineSchemaError",
     "PipelineSyntaxError",
     "PipelineValidationError",
+    "TriggerKind",
     "ValidatedPipeline",
+    "evaluate_eligibility",
     "parse_pipeline",
 ]
