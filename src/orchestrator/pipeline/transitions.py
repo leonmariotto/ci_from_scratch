@@ -8,6 +8,7 @@ from .dag import DependencyGraph
 from .execution import JobExecution, PipelineExecution
 from .status import JobStatus, PipelineStatus
 
+_ACTIVE_PIPELINES = (PipelineStatus.QUEUED, PipelineStatus.RUNNING)
 _FAILURE_STATUSES = frozenset({JobStatus.FAILED, JobStatus.TIMED_OUT})
 _BLOCKING_STATUSES = _FAILURE_STATUSES | {JobStatus.SKIPPED}
 
@@ -64,3 +65,60 @@ def evaluate_pipeline_outcome(
 
     # Do a shallow copy of state, changing status and finished_at.
     return replace(state, status=outcome, finished_at=now)
+
+
+def _expire_pipeline(state: PipelineExecution, now: int) -> PipelineExecution:
+    jobs = dict(state.jobs)
+    for name, job in state.jobs.items():
+        if job.status in (JobStatus.PENDING, JobStatus.QUEUED):
+            jobs[name] = replace(
+                job,
+                status=JobStatus.CANCELLED,
+                error="pipeline_timeout",
+                finished_at=now,
+            )
+        elif job.status is JobStatus.RUNNING:
+            jobs[name] = replace(
+                job, status=JobStatus.TIMED_OUT, finished_at=now
+            )
+
+    return evaluate_pipeline_outcome(
+        replace(state, jobs=jobs), now=now, pipeline_expired=True
+    )
+
+
+def _reconcile_jobs(state: PipelineExecution, *, now: int) -> PipelineExecution:
+    jobs = propagate_dependencies(state.graph, state.jobs, now=now)
+    return evaluate_pipeline_outcome(replace(state, jobs=jobs), now=now)
+
+
+def advance_time(state: PipelineExecution, *, now: int) -> PipelineExecution:
+    """Return the original snapshot if no deadline fires, else a resolved one."""
+    if state.status not in _ACTIVE_PIPELINES:
+        return state
+    if now >= state.deadline:
+        return _expire_pipeline(state, now)
+
+    expired = {
+        name: replace(job, status=JobStatus.TIMED_OUT, finished_at=now)
+        for name, job in state.jobs.items()
+        if job.status is JobStatus.RUNNING
+        and job.assignment is not None
+        and now >= job.assignment.deadline
+    }
+    if not expired:
+        return state
+
+    return _reconcile_jobs(
+        replace(state, jobs={**state.jobs, **expired}), now=now
+    )
+
+
+def reconcile_execution(
+    state: PipelineExecution, *, now: int
+) -> PipelineExecution:
+    """Recover a stored execution, checking dependencies even if nothing expired."""
+    advanced = advance_time(state, now=now)
+    if advanced is not state or state.status not in _ACTIVE_PIPELINES:
+        return advanced
+    return _reconcile_jobs(state, now=now)

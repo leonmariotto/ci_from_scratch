@@ -1,5 +1,6 @@
 from dataclasses import replace
 from types import MappingProxyType
+from unittest.mock import patch
 
 import pytest
 
@@ -13,7 +14,9 @@ from orchestrator.pipeline import (
     RunnerId,
     TriggerKind,
     TriggerRevision,
+    advance_time,
     initialize_pipeline,
+    reconcile_execution,
     start_execution,
 )
 from orchestrator.pipeline.transitions import (
@@ -47,12 +50,12 @@ def execution(source: str) -> PipelineExecution:
     )
 
 
-def running(job: JobExecution, now: int) -> JobExecution:
+def running(job: JobExecution, now: int, deadline: int = 1120) -> JobExecution:
     return replace(
         job,
         status=JobStatus.RUNNING,
         assignment=JobAssignment(
-            runner_id=RunnerId(1), claimed_at=now, deadline=1120
+            runner_id=RunnerId(1), claimed_at=now, deadline=deadline
         ),
     )
 
@@ -296,4 +299,144 @@ def test_unclaimed_pipeline_expiry_after_all_jobs_cancelled():
     result = evaluate_pipeline_outcome(state, now=1123, pipeline_expired=True)
     assert result == replace(
         state, status=PipelineStatus.TIMED_OUT, finished_at=1123
+    )
+
+
+@pytest.mark.parametrize("now", [1120, 1121])
+def test_unclaimed_pipeline_deadline(now):
+    state = execution(SOURCE)
+    assert advance_time(state, now=1119) is state
+    result = advance_time(state, now=now)
+    assert result.status is PipelineStatus.TIMED_OUT
+    assert result.finished_at == now
+    assert result.cancel_requested_at is None
+    for name, job in state.jobs.items():
+        assert result.jobs[name] == replace(
+            job,
+            status=JobStatus.CANCELLED,
+            error="pipeline_timeout",
+            finished_at=now,
+        )
+    assert advance_time(result, now=now) is result
+    assert advance_time(result, now=1200) is result
+
+
+@pytest.mark.parametrize(
+    "source", ["jobs: [", TWO_JOBS.replace("[push]", "[]")]
+)
+def test_deadline_preserves_initial_failure(source):
+    state = execution(source)
+    assert advance_time(state, now=1120) is state
+    assert reconcile_execution(state, now=1200) is state
+
+
+def test_cancelling_pipeline_ignores_job_and_pipeline_deadlines():
+    state = execution(TWO_JOBS)
+    jobs = dict(state.jobs)
+    jobs["A"] = running(jobs["A"], 1001, 1011)
+    state = replace(
+        state,
+        status=PipelineStatus.CANCELLING,
+        cancel_requested_at=1005,
+        jobs=jobs,
+    )
+    assert advance_time(state, now=1011) is state
+    assert advance_time(state, now=1120) is state
+    assert reconcile_execution(state, now=1120) is state
+
+
+def test_recovery_reconciles_overdue_jobs_once(diamond):
+    jobs = dict(diamond.jobs)
+    jobs["left"] = running(jobs["left"], 1003, 1011)
+    state = replace(diamond, jobs=jobs)
+    with patch(
+        "orchestrator.pipeline.transitions.propagate_dependencies",
+        wraps=propagate_dependencies,
+    ) as propagate:
+        recovered = reconcile_execution(state, now=1012)
+    propagate.assert_called_once()
+    assert recovered == advance_time(state, now=1012)
+    assert recovered.jobs["left"].status is JobStatus.TIMED_OUT
+    assert recovered.jobs["join"].status is JobStatus.SKIPPED
+    assert recovered.status is PipelineStatus.RUNNING
+
+
+@pytest.mark.parametrize("now", [1011, 1012])
+def test_due_jobs_finish_together_and_skip_descendants(diamond, now):
+    jobs = dict(diamond.jobs)
+    for name in ("left", "right"):
+        jobs[name] = running(jobs[name], 1003, 1011)
+    jobs["independent"] = running(jobs["independent"], 1004, 1015)
+    state = replace(diamond, jobs=jobs)
+    assert advance_time(state, now=1010) is state
+    result = advance_time(state, now=now)
+    assert result.status is PipelineStatus.RUNNING
+    assert result.finished_at is None
+    for name in ("left", "right"):
+        assert result.jobs[name] == replace(
+            jobs[name], status=JobStatus.TIMED_OUT, finished_at=now
+        )
+        assert result.jobs[name].result_received is False
+    for name in ("join", "publish"):
+        assert result.jobs[name] == replace(
+            jobs[name], status=JobStatus.SKIPPED, finished_at=now
+        )
+    assert result.jobs["independent"] is jobs["independent"]
+    assert advance_time(result, now=now) is result
+
+    final = advance_time(result, now=1015)
+    assert final.status is PipelineStatus.FAILED
+    assert final.finished_at == 1015
+    assert final.jobs["left"].finished_at == now
+    assert final.jobs["independent"].status is JobStatus.TIMED_OUT
+    assert advance_time(final, now=1120) is final
+
+
+@pytest.mark.parametrize(("deadline", "now"), [(1120, 1120), (1011, 1125)])
+def test_pipeline_expiry_precedes_job_skips(diamond, deadline, now):
+    jobs = dict(diamond.jobs)
+    jobs["left"] = running(jobs["left"], 1003, deadline)
+    state = replace(diamond, jobs=jobs)
+    result = advance_time(state, now=now)
+    assert result.status is PipelineStatus.TIMED_OUT
+    assert result.finished_at == now
+    assert result.jobs["root"] is jobs["root"]
+    assert result.jobs["left"] == replace(
+        jobs["left"], status=JobStatus.TIMED_OUT, finished_at=now
+    )
+    for name in ("right", "join", "publish", "independent"):
+        assert result.jobs[name] == replace(
+            jobs[name],
+            status=JobStatus.CANCELLED,
+            error="pipeline_timeout",
+            finished_at=now,
+        )
+    assert reconcile_execution(state, now=now) == result
+    assert advance_time(result, now=now) is result
+
+
+def test_only_recovery_releases_pending_work_without_due_deadlines():
+    state = execution(SOURCE)
+    jobs = dict(state.jobs)
+    jobs["root"] = succeeded(running(jobs["root"], 1001), 1002)
+    state = replace(state, status=PipelineStatus.RUNNING, jobs=jobs)
+    assert advance_time(state, now=1005) is state
+    recovered = reconcile_execution(state, now=1005)
+    for name in ("left", "right"):
+        assert recovered.jobs[name] == replace(
+            jobs[name], status=JobStatus.QUEUED, queued_at=1005
+        )
+    assert reconcile_execution(recovered, now=1006) == recovered
+
+
+def test_recovery_finalizes_completed_jobs_without_due_deadlines():
+    state = execution(TWO_JOBS)
+    jobs = {
+        name: succeeded(running(job, 1001), 1002)
+        for name, job in state.jobs.items()
+    }
+    state = replace(state, status=PipelineStatus.RUNNING, jobs=jobs)
+    assert advance_time(state, now=1005) is state
+    assert reconcile_execution(state, now=1005) == replace(
+        state, status=PipelineStatus.SUCCESS, finished_at=1005
     )

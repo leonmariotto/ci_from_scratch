@@ -32,6 +32,7 @@ from .status import (
     JobStatus,
     PipelineStatus,
 )
+from .transitions import advance_time, reconcile_execution
 
 __all__ = [
     "ArtifactConfig",
@@ -59,8 +60,10 @@ __all__ = [
     "TriggerKind",
     "TriggerRevision",
     "ValidatedPipeline",
+    "advance_time",
     "evaluate_eligibility",
     "initialize_pipeline",
     "parse_pipeline",
+    "reconcile_execution",
     "start_execution",
 ]
