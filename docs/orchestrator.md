@@ -4,6 +4,8 @@ Orchestrator runs pipelines.
 Pipelines can run asynchronously, however there is only a single orchestrator.
 Implementation should make use of python coroutine.
 
+PIPELINE_TIMEOUT maximum values can't exceed (2^32 - 1).
+
 The following docker-compose snippet should allow other container in the ci 
 network to resolv `orchestrator.ci.internal`:
 ```

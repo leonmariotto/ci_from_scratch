@@ -45,6 +45,7 @@ without space, otherwise, it is treated as error.
   | `m` | 30 days | 2592000 |
   | `y` | 365 days | 31536000 |
 
+- Durations and timeout maximum values can't exceed (2^32 - 1).
 - Path must be valid relative UNIX path without escape (contained). Overlapping 
   declaration produce duplicate archive entry. (thanks to artifacts separation 
   per jobs).
