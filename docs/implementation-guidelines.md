@@ -2,8 +2,7 @@
 
 ## Purpose
 
-This documents define software **conventions** applicable to all software 
-components in this repository.
+This document defines coding conventions for all Python code in this repository.
 
 - MUST indicates a mandatory implementation rule.
 - SHOULD indicates a recommended practice. Deviations are permitted
@@ -20,13 +19,19 @@ components in this repository.
 
 - Source code MUST be formatted using Ruff.
 - Source code MUST pass Ruff lint checks.
-- Source code MUST pass Pyright in strict mode.
-- The same rules apply to production and test code.
+- Production code (`src/`) and documentation scripts (`docs/`) MUST pass
+  Pyright in strict mode.
+- Tests (`tests/`) MUST pass Pyright in standard mode. Ruff enforces the
+  same formatting and lint rules except for missing annotations.
+- Tests fixture or common helper MUST pass Pyright in strict mode.
 - Tool configurations are defined in pyproject.toml.
 
 ## Type safety
 
-- Public and private functions MUST have explicit type annotations.
+- Public and private functions in `src/` and `docs/` MUST have explicit
+  parameter and return type annotations.
+- Tests MAY omit parameter and return annotations. Fixtures and shared test
+  helpers SHOULD include annotations when they clarify how to use them.
 - Domain identifiers SHOULD use distinct types through NewType.
 - Finite sets of states SHOULD use enumerations.
 - Explicit use of Any SHOULD be avoided.
