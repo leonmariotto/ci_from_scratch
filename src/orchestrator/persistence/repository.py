@@ -373,3 +373,25 @@ def load_for_job(
     if row is None:
         raise JobNotFoundError(job_id)
     return load(connection, PipelineId(row[0])), row[1]
+
+
+def pipeline_ids(connection: sqlite3.Connection) -> tuple[PipelineId, ...]:
+    """Collect IDs before lifecycle updates can change the rows being read."""
+    return tuple(
+        PipelineId(row[0])
+        for row in connection.execute("SELECT id FROM PIPELINE ORDER BY id")
+    )
+
+
+def runner_names(
+    connection: sqlite3.Connection, pipeline_id: PipelineId
+) -> dict[RunnerId, str]:
+    """Look up assigned runner names together for one pipeline."""
+    return {
+        RunnerId(runner_id): name
+        for runner_id, name in connection.execute(
+            """SELECT DISTINCT r.id, r.name FROM JOB j
+               JOIN RUNNER r ON r.id = j.runner_id WHERE j.pipeline_id = ?""",
+            (pipeline_id,),
+        )
+    }

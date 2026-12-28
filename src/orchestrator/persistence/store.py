@@ -24,6 +24,7 @@ from orchestrator.pipeline import (
 from . import repository
 from .database import write_transaction
 from .repository import JobId, PipelineId, StoredExecution
+from .snapshots import JobSnapshot, PipelineSnapshot, build_snapshot
 
 
 class StoredCommandResult(NamedTuple):
@@ -41,6 +42,22 @@ def _save_command(
     # Even rejected commands can expire overdue jobs or the whole pipeline.
     stored = repository.save_changes(connection, before, result.state)
     return StoredCommandResult(stored, result.decision)
+
+
+def _advance(
+    connection: sqlite3.Connection, before: StoredExecution, now: int
+) -> StoredExecution:
+    """Advance time, propagate changes and commit it into persistent storage."""
+    current = pipeline.advance_time(before.execution, now=now)
+    return repository.save_changes(connection, before, current)
+
+
+def _snapshot(
+    connection: sqlite3.Connection, before: StoredExecution, now: int
+) -> PipelineSnapshot:
+    updated = _advance(connection, before, now)
+    runners = repository.runner_names(connection, updated.pipeline_id)
+    return build_snapshot(updated, runners)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,8 +84,7 @@ class ExecutionStore:
         """Commit a prepared execution with any expiry due during creation."""
         with write_transaction(self.path) as connection:
             stored = repository.insert(connection, initial)
-            current = pipeline.advance_time(initial, now=self.clock())
-            result = repository.save_changes(connection, stored, current)
+            result = _advance(connection, stored, self.clock())
         return result
 
     def claim_job(
@@ -119,6 +135,39 @@ class ExecutionStore:
         """Apply all due transitions using one timestamp for the pipeline."""
         with write_transaction(self.path) as connection:
             before = repository.load(connection, pipeline_id)
-            current = pipeline.advance_time(before.execution, now=self.clock())
-            saved = repository.save_changes(connection, before, current)
+            saved = _advance(connection, before, self.clock())
         return saved
+
+    def get_pipeline(self, pipeline_id: PipelineId) -> PipelineSnapshot:
+        """Resolve deadlines across the entire pipeline before reading status."""
+        with write_transaction(self.path) as connection:
+            before = repository.load(connection, pipeline_id)
+            snapshot = _snapshot(connection, before, self.clock())
+        return snapshot
+
+    def list_pipeline_jobs(
+        self, pipeline_id: PipelineId
+    ) -> tuple[JobSnapshot, ...]:
+        """Return the pipeline's jobs in declaration order."""
+        return self.get_pipeline(pipeline_id).jobs
+
+    def get_job(self, job_id: JobId) -> JobSnapshot:
+        """A single-job read also applies expiry to siblings and dependents."""
+        with write_transaction(self.path) as connection:
+            before, name = repository.load_for_job(connection, job_id)
+            snapshot = _snapshot(connection, before, self.clock())
+            job = next(job for job in snapshot.jobs if job.name == name)
+        return job
+
+    def list_pipelines(self) -> tuple[PipelineSnapshot, ...]:
+        """Apply one cutoff to every pipeline and commit the list atomically."""
+        with write_transaction(self.path) as connection:
+            ids = repository.pipeline_ids(connection)
+            now = self.clock()
+            snapshots = tuple(
+                _snapshot(
+                    connection, repository.load(connection, pipeline_id), now
+                )
+                for pipeline_id in ids
+            )
+        return snapshots

@@ -8,14 +8,24 @@ from .repository import (
     PipelineNotFoundError,
     StoredExecution,
 )
+from .snapshots import (
+    JobSnapshot,
+    PipelineSnapshot,
+    RepositoryRevision,
+    RunnerSummary,
+)
 from .store import ExecutionStore, StoredCommandResult
 
 __all__ = [
     "ExecutionStore",
     "JobId",
     "JobNotFoundError",
+    "JobSnapshot",
     "PipelineId",
     "PipelineNotFoundError",
+    "PipelineSnapshot",
+    "RepositoryRevision",
+    "RunnerSummary",
     "StoredCommandResult",
     "StoredExecution",
     "initialize_database",
