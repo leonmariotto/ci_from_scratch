@@ -17,6 +17,9 @@ from .execution import (
 from .status import JobStatus, PipelineStatus
 
 _ACTIVE_PIPELINES = (PipelineStatus.QUEUED, PipelineStatus.RUNNING)
+_ACTIVE_JOBS = frozenset(
+    {JobStatus.PENDING, JobStatus.QUEUED, JobStatus.RUNNING}
+)
 _FAILURE_STATUSES = frozenset({JobStatus.FAILED, JobStatus.TIMED_OUT})
 _BLOCKING_STATUSES = _FAILURE_STATUSES | {JobStatus.SKIPPED}
 
@@ -58,7 +61,7 @@ def evaluate_pipeline_outcome(
 
     # Check if any active job exist, if so, don't change the state
     statuses = {job.status for job in state.jobs.values()}
-    if statuses & {JobStatus.PENDING, JobStatus.QUEUED, JobStatus.RUNNING}:
+    if statuses & _ACTIVE_JOBS:
         return state
 
     # Compute the next state
@@ -232,4 +235,28 @@ def report_result(
     updated = replace(state, jobs={**state.jobs, name: finished})
     return CommandResult(
         _reconcile_jobs(updated, now=now), CommandDecision.ACCEPTED
+    )
+
+
+def cancel_pipeline(state: PipelineExecution, *, now: int) -> CommandResult:
+    """Cancel all outstanding work after applying deadlines at the same time."""
+    state = advance_time(state, now=now)
+    if state.status not in _ACTIVE_PIPELINES:
+        return CommandResult(state, CommandDecision.STATE_CONFLICT)
+
+    jobs = dict(state.jobs)
+    for name, job in state.jobs.items():
+        if job.status in _ACTIVE_JOBS:
+            jobs[name] = replace(
+                job, status=JobStatus.CANCELLED, finished_at=now
+            )
+
+    cancelling = replace(
+        state,
+        status=PipelineStatus.CANCELLING,
+        cancel_requested_at=now,
+        jobs=jobs,
+    )
+    return CommandResult(
+        evaluate_pipeline_outcome(cancelling, now=now), CommandDecision.ACCEPTED
     )

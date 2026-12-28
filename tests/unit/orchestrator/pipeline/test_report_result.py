@@ -14,6 +14,7 @@ from orchestrator.pipeline import (
     TriggerKind,
     TriggerRevision,
     advance_time,
+    cancel_pipeline,
     claim_job,
     initialize_pipeline,
     report_result,
@@ -176,17 +177,8 @@ def test_first_report_at_deadline_cannot_claim_timeout(running, now):
 
 
 def test_cancelled_assignment_rejects_late_result(running):
-    jobs = {
-        name: replace(job, status=JobStatus.CANCELLED, finished_at=1004)
-        for name, job in running.jobs.items()
-    }
-    cancelled = replace(
-        running,
-        jobs=jobs,
-        status=PipelineStatus.CANCELLED,
-        cancel_requested_at=1004,
-        finished_at=1004,
-    )
+    cancelled, decision = cancel_pipeline(running, now=1004)
+    assert decision is CommandDecision.ACCEPTED
     result = report_result(
         cancelled, "A", RUNNER, SUCCESS, outputs_available=True, now=1005
     )
