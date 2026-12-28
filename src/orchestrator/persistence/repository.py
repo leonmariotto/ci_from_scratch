@@ -67,32 +67,39 @@ class _JobConfig(BaseModel):
     artifacts: InitialArtifacts | None
 
 
+def _job_lifecycle(job: JobExecution) -> tuple[str | int | None, ...]:
+    """Bind the same lifecycle columns on insertion and subsequent updates."""
+    assignment = job.assignment
+    return (
+        job.status.value,
+        assignment.runner_id if assignment else None,
+        job.queued_at,
+        assignment.claimed_at if assignment else None,
+        assignment.deadline if assignment else None,
+        job.finished_at,
+        job.result_received,
+        job.failure_reason.value if job.failure_reason else None,
+        job.exit_code,
+        job.error,
+    )
+
+
 def _insert_job(
     connection: sqlite3.Connection, pipeline_id: PipelineId, job: JobExecution
 ) -> JobId:
     config = _JobConfig.model_validate(job, from_attributes=True)
-    assignment = job.assignment
     row = connection.execute(
         """INSERT INTO JOB (
-            pipeline_id, name, status, config_json, timeout_seconds,
+            pipeline_id, name, config_json, timeout_seconds, status,
             runner_id, queued_at, claimed_at, deadline, finished_at,
             result_received, failure_reason, exit_code, error
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
         (
             pipeline_id,
             job.name,
-            job.status.value,
             config.model_dump_json(),
             job.timeout_seconds,
-            assignment.runner_id if assignment else None,
-            job.queued_at,
-            assignment.claimed_at if assignment else None,
-            assignment.deadline if assignment else None,
-            job.finished_at,
-            job.result_received,
-            job.failure_reason.value if job.failure_reason else None,
-            job.exit_code,
-            job.error,
+            *_job_lifecycle(job),
         ),
     ).fetchone()
     return JobId(row[0])
@@ -151,6 +158,49 @@ def insert(
         ),
     )
     return StoredExecution(pipeline_id, job_ids, execution)
+
+
+def save_changes(
+    connection: sqlite3.Connection,
+    before: StoredExecution,
+    after: PipelineExecution,
+) -> StoredExecution:
+    """Persist lifecycle changes from a domain transition in the caller's transaction."""
+    if not connection.in_transaction:
+        raise sqlite3.ProgrammingError("Save requires a transaction")
+    previous = before.execution
+    if after is previous:
+        return before
+
+    for name, job in after.jobs.items():
+        if job == previous.jobs[name]:
+            continue
+        updated = connection.execute(
+            """UPDATE JOB SET status = ?, runner_id = ?, queued_at = ?,
+               claimed_at = ?, deadline = ?, finished_at = ?, result_received = ?,
+               failure_reason = ?, exit_code = ?, error = ?
+               WHERE id = ? AND pipeline_id = ?""",
+            (*_job_lifecycle(job), before.job_ids[name], before.pipeline_id),
+        )
+        if updated.rowcount != 1:
+            raise CorruptExecutionError("Job update did not affect one row")
+
+    fields = (after.status.value, after.cancel_requested_at, after.finished_at)
+    if fields != (
+        previous.status.value,
+        previous.cancel_requested_at,
+        previous.finished_at,
+    ):
+        updated = connection.execute(
+            """UPDATE PIPELINE SET status = ?, cancel_requested_at = ?,
+               finished_at = ? WHERE id = ?""",
+            (*fields, before.pipeline_id),
+        )
+        if updated.rowcount != 1:
+            raise CorruptExecutionError(
+                "Pipeline update did not affect one row"
+            )
+    return StoredExecution(before.pipeline_id, before.job_ids, after)
 
 
 def _stored_enum[T: StrEnum](enum: type[T], value: str) -> T:
