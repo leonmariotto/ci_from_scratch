@@ -8,7 +8,7 @@ from pathlib import Path
 DOCS = Path(__file__).resolve().parent
 
 
-def read_source(name, staged):
+def read_source(name: str, staged: bool) -> str:
     if staged:
         return subprocess.check_output(
             ["git", "show", f":docs/{name}"], cwd=DOCS, encoding="utf-8"
@@ -16,8 +16,8 @@ def read_source(name, staged):
     return (DOCS / name).read_text(encoding="utf-8")
 
 
-def parse_requirements(source):
-    sections = {}
+def parse_requirements(source: str) -> dict[str, str]:
+    sections: dict[str, str] = {}
     section = ""
     for line in source.splitlines():
         if line.startswith("## "):
@@ -35,8 +35,10 @@ def parse_requirements(source):
     return sections
 
 
-def parse_cases(source, requirements):
-    cases = {}
+def parse_cases(
+    source: str, requirements: dict[str, str]
+) -> dict[str, set[str]]:
+    cases: dict[str, set[str]] = {}
     # Ignore the template and fenced examples inside validation cases.
     source = re.sub(r"(?ms)^ *```[^\n]*\n.*?^ *``` *$", "", source)
     for block in re.split(r"(?m)^## ", source):
@@ -51,11 +53,15 @@ def parse_cases(source, requirements):
             raise ValueError(f"Duplicate case {case}")
         fields = re.findall(r"(?m)^\*\*Requirements:\*\*(.*)$", body)
         if len(fields) != 1 or not fields[0].strip():
-            raise ValueError(f"{case} needs exactly one nonempty Requirements line")
+            raise ValueError(
+                f"{case} needs exactly one nonempty Requirements line"
+            )
         targets = [item.strip() for item in fields[0].split(",")]
         for target in targets:
             if target not in requirements:
-                raise ValueError(f"{case} references unknown requirement {target!r}")
+                raise ValueError(
+                    f"{case} references unknown requirement {target!r}"
+                )
         if len(targets) != len(set(targets)):
             raise ValueError(f"{case} lists a requirement more than once")
         cases[case] = set(targets)
@@ -64,9 +70,9 @@ def parse_cases(source, requirements):
     return cases
 
 
-def render(requirements, cases):
+def render(requirements: dict[str, str], cases: dict[str, set[str]]) -> str:
     columns = sorted(cases)
-    targeted = set().union(*cases.values())
+    targeted = set[str]().union(*cases.values())
     lines = [
         "# Validation coverage",
         "",
@@ -85,17 +91,25 @@ def render(requirements, cases):
     for identifier, section in sorted(requirements.items()):
         marks = ["X" if identifier in cases[case] else "" for case in columns]
         count = marks.count("X")
-        cells = [identifier, section.replace("|", r"\|"), str(count) if count else "**0**"]
+        cells = [
+            identifier,
+            section.replace("|", r"\|"),
+            str(count) if count else "**0**",
+        ]
         lines.append("| " + " | ".join(cells + marks) + " |")
     return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--staged", action="store_true", help="Read from the Git index")
+    parser.add_argument(
+        "--staged", action="store_true", help="Read from the Git index"
+    )
     staged = parser.parse_args().staged
     try:
-        requirements = parse_requirements(read_source("requirements.md", staged))
+        requirements = parse_requirements(
+            read_source("requirements.md", staged)
+        )
         cases = parse_cases(read_source("validations.md", staged), requirements)
     except ValueError as error:
         parser.error(str(error))
