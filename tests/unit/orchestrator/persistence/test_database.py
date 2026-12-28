@@ -1,6 +1,7 @@
 """Storage contracts exercised through separate connections to real files."""
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -197,3 +198,53 @@ def test_unavailable_foreign_keys_abort_before_initialization(
     with pytest.raises(sqlite3.DatabaseError, match="Foreign key enforcement"):
         initialize_database(path)
     assert path.stat().st_size == 0
+
+
+def test_commit_with_an_existing_reader_preserves_both_snapshots(db):
+    query = "SELECT clone_url FROM REPOSITORY"
+    with read_transaction(db) as reader:
+        # The first SELECT establishes the snapshot. BEGIN alone is deferred.
+        assert reader.execute(query).fetchall() == []
+        with write_transaction(db) as writer:
+            writer.execute("PRAGMA busy_timeout = 0")
+            writer.execute(REPOSITORY, ("git/project.git",))
+        assert reader.execute(query).fetchall() == []
+        with read_transaction(db) as fresh:
+            assert fresh.execute(query).fetchall() == [("git/project.git",)]
+
+
+def test_initialization_enables_persistent_wal_and_upgrades_existing_files(
+    graph,
+):
+    with read_transaction(graph) as reader:
+        assert reader.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+
+    # Simulate a database created before WAL was enabled.
+    with closing(sqlite3.connect(graph, autocommit=True)) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        assert connection.execute("PRAGMA foreign_keys").fetchone() == (1,)
+        assert connection.execute(
+            "PRAGMA journal_mode = DELETE"
+        ).fetchone() == ("delete",)
+    initialize_database(graph)
+    with write_transaction(graph) as writer:
+        assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+        assert writer.execute("SELECT * FROM JOB_DEPENDENCY").fetchall() == [
+            (2, 1)
+        ]
+
+
+def test_startup_rejects_unavailable_wal():
+    # SQLite accepts the pragma for in-memory databases but returns 'memory'.
+    with pytest.raises(sqlite3.DatabaseError, match="WAL"):
+        initialize_database(":memory:")
+
+
+def test_incompatible_rollback_database_keeps_its_journal_mode(tmp_path):
+    path = tmp_path / "other.db"
+    with write_transaction(path) as connection:
+        connection.execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
+    original = path.read_bytes()
+    with pytest.raises(sqlite3.DatabaseError, match="Incompatible"):
+        initialize_database(path)
+    assert path.read_bytes() == original
