@@ -15,6 +15,8 @@ from pydantic import (
 
 from .loader import QuotedInteger
 
+_MAX_DURATION_SECONDS = 2**32 - 1
+
 
 def _reject_quoted_timeout(value: object) -> object:
     if isinstance(value, QuotedInteger):
@@ -22,7 +24,11 @@ def _reject_quoted_timeout(value: object) -> object:
     return value
 
 
-type Timeout = Annotated[PositiveInt, BeforeValidator(_reject_quoted_timeout)]
+type Timeout = Annotated[
+    PositiveInt,
+    Field(le=_MAX_DURATION_SECONDS),
+    BeforeValidator(_reject_quoted_timeout),
+]
 
 type JobName = Annotated[
     str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
@@ -76,12 +82,13 @@ class ArtifactConfig(_PipelineModel):
             self.expire_in[:-1] if unit in _SECONDS_PER_UNIT else self.expire_in
         )
         digits = digits.lstrip("0")
-        # Convert bounded chunks without changing Python's integer digit limit.
-        seconds = 0
-        for offset in range(0, len(digits), 9):
-            chunk = digits[offset : offset + 9]
-            seconds = seconds * 10 ** len(chunk) + int(chunk)
-        self._seconds = seconds * _SECONDS_PER_UNIT.get(unit, 1)
+        # Bound conversion even for inputs beyond Python's integer digit limit.
+        if len(digits) > len(str(_MAX_DURATION_SECONDS)):
+            raise ValueError("Artifact retention exceeds the maximum duration")
+        seconds = int(digits) * _SECONDS_PER_UNIT.get(unit, 1)
+        if seconds > _MAX_DURATION_SECONDS:
+            raise ValueError("Artifact retention exceeds the maximum duration")
+        self._seconds = seconds
 
     @property
     def expire_in_seconds(self) -> int:

@@ -134,13 +134,26 @@ def test_invalid_environment_value_hidden():
 @pytest.mark.parametrize("scope", ["pipeline", "job"])
 @pytest.mark.parametrize(
     "scalar",
-    ["1", "1234", "0", "-1", "true", "false", "1.0", '"1"', "1h", "null"],
+    [
+        "1",
+        "1234",
+        "4294967295",
+        "4294967296",
+        "0",
+        "-1",
+        "true",
+        "false",
+        "1.0",
+        '"1"',
+        "1h",
+        "null",
+    ],
 )
 def test_timeout(scope, scalar):
     timeout = f"timeout: {scalar}"
     source = "jobs:\n  build:\n    image: alpine\n    commands: []\n    triggers: []\n"
     data = load_pipeline(source + ("    " if scope == "job" else "") + timeout)
-    if scalar in {"1", "1234"}:
+    if scalar in {"1", "1234", "4294967295"}:
         config = PipelineConfig.model_validate(data)
         assert config.timeout == (int(scalar) if scope == "pipeline" else 10800)
         assert config.jobs["build"].timeout == (
@@ -228,6 +241,9 @@ def test_invalid_artifact_path(path):
     ("duration", "seconds"),
     [
         ("42", 42),
+        ("1", 1),
+        ("4294967295", 2**32 - 1),
+        ("136y", 136 * 31536000),
         ("0001", 1),
         ("02h", 7200),
         ("3d", 259200),
@@ -252,6 +268,8 @@ def test_artifact_retention(duration, seconds):
         1.5,
         "",
         "0",
+        "4294967296",
+        "137y",
         "00h",
         "0d",
         "00w",
@@ -276,12 +294,17 @@ def test_invalid_artifact_retention(duration):
         ArtifactConfig.model_validate({"paths": ["out"], "expire_in": duration})
 
 
-@pytest.mark.parametrize("digits", [8, 9, 10, 4301])
+@pytest.mark.parametrize("digits", [8, 9, 10])
 def test_long_retention_seconds(digits):
     duration = "1" + "0" * (digits - 1)
     artifacts = ArtifactConfig(paths=["out"], expire_in=duration)
     assert artifacts.expire_in_seconds == 10 ** (digits - 1)
     assert artifacts.model_dump() == {"paths": ["out"], "expire_in": duration}
+
+
+def test_oversized_retention_rejected_before_integer_conversion():
+    with pytest.raises(ValidationError, match="exceeds"):
+        ArtifactConfig(paths=["out"], expire_in="1" + "0" * 4300)
 
 
 @pytest.mark.parametrize(("suffix", "seconds"), [("", 1), ("d", 86400)])

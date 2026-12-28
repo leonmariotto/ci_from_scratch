@@ -66,16 +66,27 @@ def test_timeout(prefix, timeout):
 
 
 @pytest.mark.parametrize(
-    "value", ['"15"', '!!int "15"', "15.0", "true", "0", "-1", "null"]
+    "value",
+    ['"15"', '!!int "15"', "15.0", "true", "0", "-1", "null", "4294967296"],
 )
 def test_invalid_override(value):
     result = initialize(f"timeout: {value}" + SOURCE)
     assert result.status is PipelineStatus.FAILED
     assert result.validation_error == "Invalid pipeline schema"
+    assert not result.jobs
+    assert result.timeout_seconds == 120
     assert result.deadline == 1120
 
 
-@pytest.mark.parametrize("default", [False, 0, -1, "15", 1.5])
+@pytest.mark.parametrize("default", [1, 2**32 - 1])
+def test_service_default_boundaries(default):
+    result = initialize(default=default)
+    assert result.status is PipelineStatus.QUEUED
+    assert result.timeout_seconds == default
+    assert result.deadline == 1000 + default
+
+
+@pytest.mark.parametrize("default", [False, 0, -1, "15", 1.5, 2**32])
 def test_bad_service_default(default):
     with pytest.raises(ValidationError):
         initialize("timeout: 15" + SOURCE, default)
@@ -102,6 +113,19 @@ def test_bad_service_default(default):
         ),
         (
             "timeout: 15" + SOURCE.replace("commands: [], ", ""),
+            "Invalid pipeline schema",
+            15,
+        ),
+        (
+            "timeout: 15" + SOURCE.replace("env:", "timeout: 4294967296, env:"),
+            "Invalid pipeline schema",
+            15,
+        ),
+        (
+            "timeout: 15"
+            + SOURCE.replace(
+                "env:", "artifacts: {paths: [out], expire_in: 137y}, env:"
+            ),
             "Invalid pipeline schema",
             15,
         ),
