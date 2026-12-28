@@ -1,5 +1,5 @@
 """Orchestrator operations that own their SQLite transactions.
-Responsible for coordinating pipeline persistence operations. Connects the 
+Responsible for coordinating pipeline persistence operations. Connects the
 domain logic to SQLite while managing transaction boundaries and clock access.
 """
 
