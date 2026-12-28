@@ -2,10 +2,12 @@
 
 from collections.abc import Mapping
 from dataclasses import replace
+from enum import Enum, auto
 from types import MappingProxyType
+from typing import NamedTuple
 
 from .dag import DependencyGraph
-from .execution import JobExecution, PipelineExecution
+from .execution import JobAssignment, JobExecution, PipelineExecution, RunnerId
 from .status import JobStatus, PipelineStatus
 
 _ACTIVE_PIPELINES = (PipelineStatus.QUEUED, PipelineStatus.RUNNING)
@@ -122,3 +124,43 @@ def reconcile_execution(
     if advanced is not state or state.status not in _ACTIVE_PIPELINES:
         return advanced
     return _reconcile_jobs(state, now=now)
+
+
+class CommandDecision(Enum):
+    ACCEPTED = auto()
+    UNKNOWN_JOB = auto()
+    STATE_CONFLICT = auto()
+
+
+class CommandResult(NamedTuple):
+    """The snapshot includes any due timeouts even when the command fails."""
+
+    state: PipelineExecution
+    decision: CommandDecision
+
+
+def claim_job(
+    state: PipelineExecution, name: str, runner_id: RunnerId, *, now: int
+) -> CommandResult:
+    """Assign a caller-selected queued job once, after processing deadlines."""
+    state = advance_time(state, now=now)
+    job = state.jobs.get(name)
+    if job is None:
+        return CommandResult(state, CommandDecision.UNKNOWN_JOB)
+    if (
+        state.status not in _ACTIVE_PIPELINES
+        or job.status is not JobStatus.QUEUED
+        or job.assignment is not None
+    ):
+        return CommandResult(state, CommandDecision.STATE_CONFLICT)
+
+    assignment = JobAssignment(
+        runner_id=runner_id,
+        claimed_at=now,
+        deadline=min(now + job.timeout_seconds, state.deadline),
+    )
+    claimed = replace(job, status=JobStatus.RUNNING, assignment=assignment)
+    updated = replace(
+        state, status=PipelineStatus.RUNNING, jobs={**state.jobs, name: claimed}
+    )
+    return CommandResult(updated, CommandDecision.ACCEPTED)

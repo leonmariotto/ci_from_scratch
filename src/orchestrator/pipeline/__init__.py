@@ -32,10 +32,18 @@ from .status import (
     JobStatus,
     PipelineStatus,
 )
-from .transitions import advance_time, reconcile_execution
+from .transitions import (
+    CommandDecision,
+    CommandResult,
+    advance_time,
+    claim_job,
+    reconcile_execution,
+)
 
 __all__ = [
     "ArtifactConfig",
+    "CommandDecision",
+    "CommandResult",
     "DependencyGraph",
     "DuplicateKeyError",
     "FailureReason",
@@ -61,6 +69,7 @@ __all__ = [
     "TriggerRevision",
     "ValidatedPipeline",
     "advance_time",
+    "claim_job",
     "evaluate_eligibility",
     "initialize_pipeline",
     "parse_pipeline",
