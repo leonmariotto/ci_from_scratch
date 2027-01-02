@@ -404,7 +404,7 @@ the Job Executor and exposes its logs, exit status and outputs to the runner.
 flowchart TD
     Register[Register runner] -->|Failure| Abort[Exit with nonzero status]
     Register -->|Success| Free
-    Free([Slot available]) --> Claim[POST /jobs/claim with runner ID and tags]
+    Free([Slot available]) --> Claim[POST /jobs/claim with runner ID]
     Claim -->|204 No compatible job| Wait[Wait until the next poll]
     Claim -->|Request failed| Wait
     Wait --> Claim
