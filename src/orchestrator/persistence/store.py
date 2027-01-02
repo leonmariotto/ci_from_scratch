@@ -52,8 +52,17 @@ def _advance(
     return repository.save_changes(connection, before, current)
 
 
-def _expire_due(connection: sqlite3.Connection, now: int) -> None:
-    for pipeline_id in repository.due_pipeline_ids(connection, now):
+def _expire_due(
+    connection: sqlite3.Connection,
+    now: int,
+    *,
+    scope: tuple[PipelineId, ...] | None = None,
+) -> None:
+    due = repository.due_pipeline_ids(connection, now)
+    if scope is not None:
+        affected = frozenset(scope)
+        due = tuple(pid for pid in due if pid in affected)
+    for pipeline_id in due:
         _advance(connection, repository.load(connection, pipeline_id), now)
 
 
@@ -121,14 +130,20 @@ class ExecutionStore:
             result = _advance(connection, stored, self.clock())
         return result
 
+    def expire_due(self) -> None:
+        """Commit a single deadline sweep at one post-lock cutoff."""
+        with write_transaction(self.path) as connection:
+            _expire_due(connection, self.clock())
+
     def _runner_statuses(
         self,
         connection: sqlite3.Connection,
         runner_id: RunnerId | None,
         now: int,
     ) -> tuple[runners.RunnerStatus, ...]:
-        for pipeline_id in runners.assigned_pipelines(connection, runner_id):
-            _advance(connection, repository.load(connection, pipeline_id), now)
+        assigned = runners.assigned_pipelines(connection, runner_id)
+        if assigned:
+            _expire_due(connection, now, scope=assigned)
         return runners.statuses(connection, runner_id)
 
     def register_runner(
