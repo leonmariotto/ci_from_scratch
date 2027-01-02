@@ -77,6 +77,25 @@ def register(
     return RegistrationDecision.REFRESHED
 
 
+def _decode_tags(raw: str) -> tuple[str, ...]:
+    try:
+        return _TAGS.validate_json(raw, strict=True)
+    except ValidationError as error:
+        raise CorruptExecutionError("Invalid stored runner tags") from error
+
+
+def registered_tags(
+    connection: sqlite3.Connection, runner_id: RunnerId
+) -> tuple[str, ...]:
+    """Read capabilities without loading assignments or changing last_seen_at."""
+    row = connection.execute(
+        "SELECT tags_json FROM RUNNER WHERE id = ?", (runner_id,)
+    ).fetchone()
+    if row is None:
+        raise RunnerNotFoundError(runner_id)
+    return _decode_tags(row[0])
+
+
 def assigned_pipelines(
     connection: sqlite3.Connection, runner_id: RunnerId | None
 ) -> tuple[PipelineId, ...]:
@@ -114,10 +133,7 @@ def statuses(
            WHERE ? IS NULL OR id = ? ORDER BY id""",
         (runner_id, runner_id),
     ):
-        try:
-            tags = _TAGS.validate_json(raw_tags, strict=True)
-        except ValidationError as error:
-            raise CorruptExecutionError("Invalid stored runner tags") from error
+        tags = _decode_tags(raw_tags)
         key = RunnerId(identifier)
         result.append(
             RunnerStatus(key, name, tags, seen, tuple(jobs.get(key, ())))

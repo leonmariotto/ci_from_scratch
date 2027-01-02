@@ -4,7 +4,7 @@ Internal execution storage. The caller owns the transaction and expiry check.
 """
 
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from graphlib import CycleError, TopologicalSorter
@@ -214,14 +214,45 @@ def _stored_enum[T: StrEnum](enum: type[T], value: str) -> T:
         raise CorruptExecutionError(f"Invalid stored {enum.__name__}") from None
 
 
-def _load_job(row: sqlite3.Row) -> JobExecution:
+def _decode_job_config(raw: str) -> _JobConfig:
     try:
-        config = _JobConfig.model_validate_json(row["config_json"])
+        return _JobConfig.model_validate_json(raw)
     except ValidationError:
         raise CorruptExecutionError(
             "Invalid stored job configuration"
         ) from None
 
+
+@dataclass(frozen=True, slots=True)
+class QueuedJob:
+    job_id: JobId
+    pipeline_id: PipelineId
+    tags: tuple[str, ...]
+
+
+def queued_jobs(connection: sqlite3.Connection) -> Iterator[QueuedJob]:
+    """Stream the global FIFO queue after the caller applies due transitions."""
+    for job_id, pipeline_id, queued_at, raw in connection.execute(
+        """SELECT j.id, j.pipeline_id, j.queued_at, j.config_json
+           FROM JOB j JOIN PIPELINE p ON p.id = j.pipeline_id
+           WHERE j.status = ? AND j.runner_id IS NULL
+             AND p.status IN (?, ?)
+           ORDER BY j.queued_at ASC, j.id ASC""",
+        (
+            JobStatus.QUEUED.value,
+            PipelineStatus.QUEUED.value,
+            PipelineStatus.RUNNING.value,
+        ),
+    ):
+        if queued_at is None:
+            raise CorruptExecutionError("Queued job has no queue timestamp")
+        yield QueuedJob(
+            JobId(job_id), PipelineId(pipeline_id), _decode_job_config(raw).tags
+        )
+
+
+def _load_job(row: sqlite3.Row) -> JobExecution:
+    config = _decode_job_config(row["config_json"])
     runner, claimed, deadline = (
         row["runner_id"],
         row["claimed_at"],
