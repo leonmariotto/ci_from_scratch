@@ -1,6 +1,7 @@
 """Orchestrator-owned SQLite storage."""
 
 from .database import initialize_database, read_transaction, write_transaction
+from .dispatch import ArtifactSpec, Dependency, JobSpecification
 from .repository import (
     JobId,
     JobNotFoundError,
@@ -27,6 +28,9 @@ from .store import ExecutionStore, StoredCommandResult
 
 __all__ = [
     "ActiveJob",
+    "ArtifactSpec",
+    "Dependency",
+    "JobSpecification",
     "RegistrationDecision",
     "RegistrationResult",
     "RunnerNameConflictError",

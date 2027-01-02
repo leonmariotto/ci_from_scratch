@@ -67,10 +67,15 @@ def test_refresh_and_conflict_preserve_assignments(store):
     store.register_runner(RUNNER)
     idle = store.register_runner(IDLE).runner
     pipelines = [store.create_pipeline(REVISION, SOURCE) for _ in range(2)]
-    claimed = [
-        store.claim_job(p.job_ids["build"], RUNNER.runner_id).stored
-        for p in pipelines
-    ]
+    for p in pipelines:
+        assignment = store.claim_next(RUNNER.runner_id)
+        assert (
+            assignment is not None and assignment.job_id == p.job_ids["build"]
+        )
+    with read_transaction(store.path) as connection:
+        claimed = [
+            repository.load(connection, p.pipeline_id) for p in pipelines
+        ]
     expected = RunnerStatus(
         RUNNER.runner_id,
         RUNNER.name,
@@ -102,8 +107,8 @@ def test_refresh_and_conflict_preserve_assignments(store):
 def test_runner_views_commit_expiry_at_one_cutoff(store, operation):
     store.register_runner(RUNNER)
     pipelines = [store.create_pipeline(REVISION, SOURCE) for _ in range(2)]
-    for p in pipelines:
-        store.claim_job(p.job_ids["build"], RUNNER.runner_id)
+    for _ in pipelines:
+        assert store.claim_next(RUNNER.runner_id) is not None
     due = at(store, 105)
     if operation == "get":
         status = due.get_runner(RUNNER.runner_id)

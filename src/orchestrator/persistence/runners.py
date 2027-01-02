@@ -96,6 +96,15 @@ def registered_tags(
     return _decode_tags(row[0])
 
 
+def record_poll(
+    connection: sqlite3.Connection, runner_id: RunnerId, now: int
+) -> None:
+    """Record a poll after registration lookup in the same write transaction."""
+    connection.execute(
+        "UPDATE RUNNER SET last_seen_at = ? WHERE id = ?", (now, runner_id)
+    )
+
+
 def assigned_pipelines(
     connection: sqlite3.Connection, runner_id: RunnerId | None
 ) -> tuple[PipelineId, ...]:

@@ -32,6 +32,8 @@ from orchestrator.pipeline import (
     TriggerRevision,
 )
 
+from .helpers import claim_by_id
+
 REVISION = TriggerRevision(
     "http://git/git/project.git", "a" * 40, "refs/heads/main", TriggerKind.PUSH
 )
@@ -69,7 +71,7 @@ def test_job_read_at_claim_deadline_finishes_siblings_and_pipeline(db):
     run = create(db)
     store = ExecutionStore(db, lambda: 101)
     for name in ("build", "Build"):
-        store.claim_job(run.job_ids[name], RUNNER)
+        claim_by_id(store, run.job_ids[name], RUNNER)
     clock = Mock(side_effect=[106, 107])
     snapshot = ExecutionStore(db, clock).get_job(run.job_ids["build"])
     clock.assert_called_once_with()
@@ -97,7 +99,7 @@ def test_job_read_at_claim_deadline_finishes_siblings_and_pipeline(db):
 @pytest.mark.parametrize("view", ["pipeline", "jobs"])
 def test_pipeline_deadline_wins_over_claim_deadline(db, view):
     run = create(db)
-    ExecutionStore(db, lambda: 105).claim_job(run.job_ids["build"], RUNNER)
+    claim_by_id(ExecutionStore(db, lambda: 105), run.job_ids["build"], RUNNER)
     clock = Mock(side_effect=[110, 111])
     store = ExecutionStore(db, clock)
     if view == "pipeline":
@@ -175,7 +177,7 @@ def test_assigned_result_matches_in_every_view(db, result):
     run = create(db)
     job_id = run.job_ids["Build"]
     store = ExecutionStore(db, lambda: 101)
-    store.claim_job(job_id, RUNNER)
+    claim_by_id(store, job_id, RUNNER)
     store.report_result(job_id, RUNNER, result, outputs_available=True)
     initialize_database(db)
     reader = ExecutionStore(db, lambda: 102)
@@ -206,11 +208,9 @@ def test_list_failure_rolls_back_earlier_expiry(db):
 
 def test_invalid_runner_lookup_rolls_back_expiry(db, monkeypatch):
     run = create(db)
-    running = (
-        ExecutionStore(db, lambda: 101)
-        .claim_job(run.job_ids["Build"], RUNNER)
-        .stored
-    )
+    running = claim_by_id(
+        ExecutionStore(db, lambda: 101), run.job_ids["Build"], RUNNER
+    ).stored
     monkeypatch.setattr(repository, "runner_names", lambda *_: {})
     with pytest.raises(
         repository.CorruptExecutionError, match="Missing assigned runner"

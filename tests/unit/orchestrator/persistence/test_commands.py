@@ -32,6 +32,8 @@ from orchestrator.pipeline import (
     TriggerRevision,
 )
 
+from .helpers import claim_by_id
+
 REVISION = TriggerRevision(
     "http://git/git/project.git", "a" * 40, "refs/heads/main", TriggerKind.PUSH
 )
@@ -88,13 +90,13 @@ def assert_persisted(db: Path, expected: StoredExecution) -> None:
 
 def test_claim_by_id_after_lost_response(db):
     first, second = create(db), create(db)
-    blocked = at(db, 101).claim_job(second.job_ids["B"], RUNNER)
+    blocked = claim_by_id(at(db, 101), second.job_ids["B"], RUNNER)
     assert blocked.decision is Decision.STATE_CONFLICT
     assert blocked.stored == second
     job_id = second.job_ids["A"]
-    at(db, 102).claim_job(job_id, RUNNER)
+    claim_by_id(at(db, 102), job_id, RUNNER)
     initialize_database(db)
-    retry = at(db, 103).claim_job(job_id, OTHER)
+    retry = claim_by_id(at(db, 103), job_id, OTHER)
     assert retry.decision is Decision.STATE_CONFLICT
     state = retry.stored.execution
     assert state.status is PipelineStatus.RUNNING
@@ -113,7 +115,7 @@ def test_maximum_timeout_capped_at_pipeline_deadline(db):
     run = ExecutionStore(db, lambda: 1700000000).create_pipeline(
         REVISION, source
     )
-    claimed = at(db, 1700000010).claim_job(run.job_ids["A"], RUNNER)
+    claimed = claim_by_id(at(db, 1700000010), run.job_ids["A"], RUNNER)
     assert claimed.decision is Decision.ACCEPTED
     assert claimed.stored.execution.jobs["A"].assignment == JobAssignment(
         runner_id=RUNNER, claimed_at=1700000010, deadline=5994967295
@@ -126,7 +128,7 @@ def test_success_unlocks_dependents_once_and_finishes_after_last_job(db):
     for index, name in enumerate("ABCD"):
         now = 101 + 2 * index
         job_id = run.job_ids[name]
-        claim = at(db, now).claim_job(job_id, RUNNER)
+        claim = claim_by_id(at(db, now), job_id, RUNNER)
         assert claim.decision is Decision.ACCEPTED
         saved, decision = at(db, now + 1).report_result(
             job_id, RUNNER, SUCCESS, outputs_available=True
@@ -179,7 +181,7 @@ def test_rejected_report_leaves_live_claim_intact(
     db, runner, result, available, decision
 ):
     job_id = create(db).job_ids["A"]
-    running = at(db, 101).claim_job(job_id, RUNNER).stored
+    running = claim_by_id(at(db, 101), job_id, RUNNER).stored
     rejected = at(db, 102).report_result(
         job_id, runner, result, outputs_available=available
     )
@@ -207,7 +209,9 @@ def test_retry_after_deadline_compares_original_report(
     db, runner, retry, decision
 ):
     job_id = create(db, SINGLE).job_ids["A"]
-    original = at(db, 101).claim_job(job_id, RUNNER).stored.execution.jobs["A"]
+    original = claim_by_id(at(db, 101), job_id, RUNNER).stored.execution.jobs[
+        "A"
+    ]
     saved, accepted = at(db, 102).report_result(
         job_id, RUNNER, FAILURE, outputs_available=False
     )
@@ -234,7 +238,7 @@ def test_retry_after_deadline_compares_original_report(
 def test_failed_branch_skips_descendants_and_outweighs_cancellation(db, report):
     run = create(db)
     job_id = run.job_ids["A"]
-    at(db, 101).claim_job(job_id, RUNNER)
+    claim_by_id(at(db, 101), job_id, RUNNER)
     if report is None:
         now = 109
         saved = at(db, now).advance_time(run.pipeline_id)
@@ -281,7 +285,7 @@ def test_failed_branch_skips_descendants_and_outweighs_cancellation(db, report):
 def test_cancel_active_jobs_without_intermediate_state(db):
     run = create(db)
     job_id = run.job_ids["A"]
-    at(db, 101).claim_job(job_id, RUNNER)
+    claim_by_id(at(db, 101), job_id, RUNNER)
     with write_transaction(db) as connection:
         connection.execute("""CREATE TRIGGER reject_intermediate BEFORE UPDATE ON PIPELINE
             WHEN NEW.status = 'Cancelling' BEGIN SELECT RAISE(ABORT, 'intermediate'); END""")
@@ -310,13 +314,13 @@ def test_cancel_active_jobs_without_intermediate_state(db):
 def test_due_pipeline_wins_tie_even_when_command_rejected(db, operation):
     run = create(db, GRAPH.replace("timeout: 5", "timeout: 30"))
     job_id = run.job_ids["A"]
-    at(db, 101).claim_job(job_id, RUNNER)
+    claim_by_id(at(db, 101), job_id, RUNNER)
     store = at(db, 130)
     if operation == "advance":
         saved = store.advance_time(run.pipeline_id)
     else:
         if operation == "claim":
-            response = store.claim_job(run.job_ids["D"], OTHER)
+            response = claim_by_id(store, run.job_ids["D"], OTHER)
         elif operation == "report":
             response = store.report_result(
                 job_id, RUNNER, TIMEOUT, outputs_available=True
@@ -344,7 +348,7 @@ def test_due_pipeline_wins_tie_even_when_command_rejected(db, operation):
 def test_pipeline_expiry_preserves_finished_jobs(db):
     run = create(db)
     job_id = run.job_ids["A"]
-    at(db, 101).claim_job(job_id, RUNNER)
+    claim_by_id(at(db, 101), job_id, RUNNER)
     finished = at(db, 102).report_result(
         job_id, RUNNER, SUCCESS, outputs_available=True
     )
@@ -357,7 +361,7 @@ def test_pipeline_expiry_preserves_finished_jobs(db):
 def test_failure_between_job_and_pipeline_updates_rolls_back(db):
     run = create(db, SINGLE)
     job_id = run.job_ids["A"]
-    running = at(db, 101).claim_job(job_id, RUNNER).stored
+    running = claim_by_id(at(db, 101), job_id, RUNNER).stored
     with write_transaction(db) as connection:
         connection.execute("""CREATE TRIGGER fail_pipeline BEFORE UPDATE ON PIPELINE
             WHEN EXISTS (SELECT 1 FROM JOB WHERE result_received = 1)
@@ -374,7 +378,7 @@ def test_failure_between_job_and_pipeline_updates_rolls_back(db):
 
 def test_competing_reports_accept_only_one(db):
     job_id = create(db, SINGLE).job_ids["A"]
-    at(db, 101).claim_job(job_id, RUNNER)
+    claim_by_id(at(db, 101), job_id, RUNNER)
     barrier = Barrier(2, timeout=5)
 
     def report(result):
@@ -396,7 +400,7 @@ def test_competing_reports_accept_only_one(db):
 
 def test_unknown_ids_and_unscoped_lookup(db):
     with pytest.raises(JobNotFoundError):
-        at(db, 100).claim_job(JobId(99), RUNNER)
+        claim_by_id(at(db, 100), JobId(99), RUNNER)
     with pytest.raises(PipelineNotFoundError):
         at(db, 100).cancel_pipeline(PipelineId(99))
     with pytest.raises(sqlite3.ProgrammingError, match="Job lookup requires"):
@@ -408,7 +412,7 @@ def test_unknown_ids_and_unscoped_lookup(db):
 def test_late_report_expires_job_while_independent_branch_can_finish(db):
     run = create(db)
     job_id = run.job_ids["A"]
-    at(db, 101).claim_job(job_id, RUNNER)
+    claim_by_id(at(db, 101), job_id, RUNNER)
     expired, decision = at(db, 106).report_result(
         job_id, RUNNER, SUCCESS, outputs_available=True
     )
@@ -420,7 +424,8 @@ def test_late_report_expires_job_while_independent_branch_can_finish(db):
 
     independent = run.job_ids["D"]
     assert (
-        at(db, 107).claim_job(independent, OTHER).decision is Decision.ACCEPTED
+        claim_by_id(at(db, 107), independent, OTHER).decision
+        is Decision.ACCEPTED
     )
     finished, decision = at(db, 108).report_result(
         independent, OTHER, SUCCESS, outputs_available=True
@@ -448,7 +453,7 @@ def test_already_cancelling_pipeline_does_not_expire(db):
 @pytest.mark.parametrize("code", [2**32, 2**100])
 def test_oversized_exit_code_rejected_before_storage_then_valid_retry(db, code):
     job_id = create(db, SINGLE).job_ids["A"]
-    running = at(db, 101).claim_job(job_id, RUNNER).stored
+    running = claim_by_id(at(db, 101), job_id, RUNNER).stored
     rejected = at(db, 102).report_result(
         job_id, RUNNER, replace(FAILURE, exit_code=code), outputs_available=True
     )

@@ -24,6 +24,8 @@ from orchestrator.pipeline import (
     TriggerRevision,
 )
 
+from .helpers import claim_by_id
+
 REVISION = TriggerRevision(
     "http://git/git/project.git", "a" * 40, "refs/heads/main", TriggerKind.PUSH
 )
@@ -67,7 +69,7 @@ def load(path: Path, run: StoredExecution) -> StoredExecution:
 def test_recovery_checks_pipeline_before_overdue_claims(db, now):
     store = ExecutionStore(db, lambda: 100)
     run = store.create_pipeline(REVISION, PARALLEL)
-    claimed = store.claim_job(run.job_ids["A"], RUNNER).stored
+    claimed = claim_by_id(store, run.job_ids["A"], RUNNER).stored
     clock = Mock(side_effect=[now])
     ExecutionStore.open(db, clock)
     clock.assert_called_once_with()
@@ -101,14 +103,14 @@ def test_recovery_preserves_live_and_accepted_assignments(db):
     store = ExecutionStore(db, lambda: 100)
     run = store.create_pipeline(REVISION, PARALLEL)
     for name in "AD":
-        store.claim_job(run.job_ids[name], RUNNER)
+        claim_by_id(store, run.job_ids[name], RUNNER)
     accepted = store.report_result(
         run.job_ids["A"], RUNNER, SUCCESS, outputs_available=True
     ).stored
     restarted = ExecutionStore.open(db, lambda: 110)
     assert load(db, run) == accepted
     assert (
-        restarted.claim_job(run.job_ids["D"], RUNNER).decision
+        claim_by_id(restarted, run.job_ids["D"], RUNNER).decision
         is CommandDecision.STATE_CONFLICT
     )
     retry = restarted.report_result(
@@ -121,7 +123,7 @@ def test_recovery_preserves_live_and_accepted_assignments(db):
 def test_release_pending_work_and_restore_fifo_order(db):
     store = ExecutionStore(db, lambda: 100)
     run = store.create_pipeline(REVISION, PARALLEL)
-    store.claim_job(run.job_ids["A"], RUNNER)
+    claim_by_id(store, run.job_ids["A"], RUNNER)
     accepted = store.report_result(
         run.job_ids["A"], RUNNER, SUCCESS, outputs_available=True
     ).stored
@@ -154,7 +156,7 @@ def test_release_pending_work_and_restore_fifo_order(db):
 def test_recompute_outcome_without_expiry_and_leave_terminal_rows_untouched(db):
     store = ExecutionStore(db, lambda: 100)
     run = store.create_pipeline(REVISION, SINGLE)
-    store.claim_job(run.job_ids["A"], RUNNER)
+    claim_by_id(store, run.job_ids["A"], RUNNER)
     accepted = store.report_result(
         run.job_ids["A"], RUNNER, SUCCESS, outputs_available=True
     ).stored

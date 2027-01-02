@@ -21,7 +21,7 @@ from orchestrator.pipeline import (
     start_execution,
 )
 
-from . import repository, runners
+from . import dispatch, repository, runners
 from .database import initialize_database, read_transaction, write_transaction
 from .repository import JobId, PipelineId, StoredExecution
 from .snapshots import JobSnapshot, PipelineSnapshot, build_snapshot
@@ -50,6 +50,11 @@ def _advance(
     """Advance time, propagate changes and commit it into persistent storage."""
     current = pipeline.advance_time(before.execution, now=now)
     return repository.save_changes(connection, before, current)
+
+
+def _expire_due(connection: sqlite3.Connection, now: int) -> None:
+    for pipeline_id in repository.due_pipeline_ids(connection, now):
+        _advance(connection, repository.load(connection, pipeline_id), now)
 
 
 def _snapshot(
@@ -150,17 +155,32 @@ class ExecutionStore:
             statuses = self._runner_statuses(connection, None, self.clock())
         return statuses
 
-    def claim_job(
-        self, job_id: JobId, runner_id: RunnerId
-    ) -> StoredCommandResult:
-        """Assign a caller-selected job to a registered runner."""
+    def claim_next(
+        self, runner_id: RunnerId
+    ) -> dispatch.JobSpecification | None:
+        """Assign once per poll. Unknown runners raise RunnerNotFoundError."""
         with write_transaction(self.path) as connection:
-            before, name = repository.load_for_job(connection, job_id)
-            result = pipeline.claim_job(
-                before.execution, name, runner_id, now=self.clock()
+            tags = runners.registered_tags(connection, runner_id)
+            now = self.clock()
+            runners.record_poll(connection, runner_id, now)
+            _expire_due(connection, now)
+            candidate = dispatch.first_compatible(
+                repository.queued_jobs(connection), tags
             )
+            if candidate is None:
+                return None
+
+            before, name = repository.load_for_job(connection, candidate.job_id)
+            result = pipeline.claim_job(
+                before.execution, name, runner_id, now=now
+            )
+            if result.decision is not CommandDecision.ACCEPTED:
+                raise repository.CorruptExecutionError(
+                    "Selected job cannot be claimed"
+                )
             saved = _save_command(connection, before, result)
-        return saved
+            specification = dispatch.build_specification(saved.stored, name)
+        return specification
 
     def report_result(
         self,

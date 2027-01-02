@@ -414,6 +414,30 @@ def pipeline_ids(connection: sqlite3.Connection) -> tuple[PipelineId, ...]:
     )
 
 
+def due_pipeline_ids(
+    connection: sqlite3.Connection, now: int
+) -> tuple[PipelineId, ...]:
+    """Collect each affected execution once before changing any job states."""
+    return tuple(
+        PipelineId(row[0])
+        for row in connection.execute(
+            """SELECT id FROM PIPELINE
+               WHERE status IN (?, ?) AND (
+                   deadline <= ? OR id IN (
+                       SELECT pipeline_id FROM JOB WHERE status = ? AND deadline <= ?
+                   )
+               ) ORDER BY id""",
+            (
+                PipelineStatus.QUEUED.value,
+                PipelineStatus.RUNNING.value,
+                now,
+                JobStatus.RUNNING.value,
+                now,
+            ),
+        )
+    )
+
+
 def active_pipeline_ids(
     connection: sqlite3.Connection,
 ) -> tuple[PipelineId, ...]:

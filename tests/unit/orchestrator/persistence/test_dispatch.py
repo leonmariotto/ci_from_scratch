@@ -96,7 +96,7 @@ def test_fifo_across_repositories_and_tag_refresh(store):
 
 def test_newly_ready_lower_id_enters_last_and_survives_restart(store):
     first = store.create_pipeline(REVISION, GRAPH)
-    store.claim_job(first.job_ids["build"], RUNNER.runner_id)
+    store.claim_next(RUNNER.runner_id)
     assert queue(store) == ()
     second = replace(store, clock=lambda: 101).create_pipeline(OTHER, SINGLE)
     replace(store, clock=lambda: 102).report_result(
@@ -130,7 +130,7 @@ def test_blocked_branch_leaves_independent_work_available(store, timeout):
 """,
     )
     build = stored.job_ids["build"]
-    store.claim_job(build, RUNNER.runner_id)
+    store.claim_next(RUNNER.runner_id)
     if timeout:
         replace(store, clock=lambda: 105).advance_time(stored.pipeline_id)
     else:

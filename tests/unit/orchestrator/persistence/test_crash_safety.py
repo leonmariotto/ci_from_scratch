@@ -31,6 +31,8 @@ from orchestrator.pipeline import (
     TriggerRevision,
 )
 
+from .helpers import claim_by_id
+
 REVISION = TriggerRevision(
     "http://git.ci.internal/git/project.git",
     "a" * 40,
@@ -295,7 +297,7 @@ def test_postcommit_crash(db, source, status, monkeypatch):
             ]
             assert ready == [job_id]
             assert (
-                recovered.claim_job(job_id, runner).decision
+                claim_by_id(recovered, job_id, runner).decision
                 is CommandDecision.ACCEPTED
             )
             result = recovered.report_result(
@@ -370,7 +372,7 @@ def test_kill_between_recovery_transactions(tmp_path, monkeypatch):
         connection.execute(
             "INSERT INTO RUNNER VALUES (?, 'linux', '[]', ?)", (runner, CREATED)
         )
-    claimed = initial.claim_job(live.job_ids["A"], runner).stored
+    claimed = claim_by_id(initial, live.job_ids["A"], runner).stored
 
     trace, observed = interrupt(path, "", "between recoveries")
     assert trace == observed == read_snapshot(path)
@@ -393,7 +395,7 @@ def test_kill_between_recovery_transactions(tmp_path, monkeypatch):
     for _ in range(2):
         recovered = ExecutionStore.open(path, lambda: CREATED + 5)
         assert (
-            recovered.claim_job(live.job_ids["A"], runner).decision
+            claim_by_id(recovered, live.job_ids["A"], runner).decision
             is CommandDecision.STATE_CONFLICT
         )
         assert read_snapshot(path) == baseline
