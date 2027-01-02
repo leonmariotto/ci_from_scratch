@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, timedelta
+from functools import partial
 from math import isfinite
 from pathlib import Path
 
@@ -43,4 +44,16 @@ async def open_with_deadlines(
     try:
         yield store
     finally:
-        await asyncio.to_thread(scheduler.shutdown, wait=True)
+        # Keep ownership until shutdown drains, even on repeated cancellation.
+        shutdown = asyncio.get_running_loop().run_in_executor(
+            None, partial(scheduler.shutdown, wait=True)
+        )
+        cancellation = None
+        while not shutdown.done():
+            try:
+                await asyncio.shield(shutdown)
+            except asyncio.CancelledError as error:
+                cancellation = error
+        shutdown.result()
+        if cancellation is not None:
+            raise cancellation

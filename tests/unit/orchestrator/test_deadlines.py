@@ -2,7 +2,9 @@
 
 import asyncio
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import UTC
 from pathlib import Path
 from threading import Event, get_ident
 
@@ -210,3 +212,51 @@ def test_cancellation_drains_active_tick(store, monkeypatch):
         assert completed.is_set()
 
     asyncio.run(run())
+
+
+def test_cancellation_while_shutdown_is_queued(store, monkeypatch):
+    scheduler = BackgroundScheduler(timezone=UTC)
+    monkeypatch.setattr(
+        "orchestrator.deadlines.BackgroundScheduler", lambda **_: scheduler
+    )
+    release = Event()
+
+    async def run():
+        pool = ThreadPoolExecutor(max_workers=1)
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(pool)
+        queued = asyncio.Event()
+        submit = pool.submit
+
+        def track_submission(*args, **kwargs):
+            future = submit(*args, **kwargs)
+            queued.set()
+            return future
+
+        async def serve():
+            async with open_with_deadlines(store.path, lambda: 100):
+                # Occupy the only worker before submitting shutdown.
+                submit(release.wait, 5)
+                monkeypatch.setattr(pool, "submit", track_submission)
+
+        owner = asyncio.create_task(serve())
+        try:
+            await asyncio.wait_for(queued.wait(), 5)
+            for _ in range(2):
+                owner.cancel()
+                # Let the owner handle cancellation while shutdown cannot run.
+                handled = asyncio.Event()
+                loop.call_soon(handled.set)
+                await handled.wait()
+                assert not owner.done()
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(owner, 5)
+        assert not scheduler.running
+
+    try:
+        asyncio.run(run())
+    finally:
+        if scheduler.running:
+            scheduler.shutdown(wait=True)
