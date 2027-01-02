@@ -386,6 +386,7 @@ reject values that are not positive integers before registering.
 
 Before starting its execution slots, the runner sends its stable integer
 `RUNNER_ID`, name and capability tags to [POST /runners/register](orchestrator-openapi.md#post-runnersregister).
+`RUNNER_ID` must be an integer from 0 to 4294967295 inclusive.
 For example, send `{"runner_id": 1, "name": "docker-1", "tags": ["docker"]}`.
 All slots use the same `runner_id` in claims, log chunks and results.
 Send it as the `X-Runner-ID` header for artifact uploads and dependency
