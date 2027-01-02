@@ -183,10 +183,11 @@ def test_skip_expired_and_incompatible_candidates(store):
     assert job is not None and job.pipeline_id == last.pipeline_id
 
 
-def test_competing_polls_have_one_owner(store):
+@pytest.mark.parametrize("count", [1, 2])
+def test_competing_polls_have_one_owner_per_job(store, count):
     other = RunnerId(2)
     store.register_runner(RunnerRegistration(other, "other", ()))
-    run = store.create_pipeline(REVISION, MINIMAL)
+    runs = [store.create_pipeline(REVISION, MINIMAL) for _ in range(count)]
     barrier = Barrier(2, timeout=5)
 
     def poll(runner_id: RunnerId) -> JobSpecification | None:
@@ -194,11 +195,20 @@ def test_competing_polls_have_one_owner(store):
         return store.claim_next(runner_id)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(poll, (RUNNER, other)))
-    assert results.count(None) == 1
-    winner = other if results[0] is None else RUNNER
-    (current,) = store.get_runner(winner).current_jobs
-    assert current.job_id == run.job_ids["build"]
+        results = list(pool.map(poll, (RUNNER, other), timeout=10))
+    assert results.count(None) == 2 - count
+    owners = {
+        spec.job_id: runner
+        for runner, spec in zip((RUNNER, other), results, strict=True)
+        if spec is not None
+    }
+    assert set(owners) == {run.job_ids["build"] for run in runs}
+    with read_transaction(store.path) as connection:
+        for run in runs:
+            state = repository.load(connection, run.pipeline_id).execution
+            assignment = state.jobs["build"].assignment
+            assert assignment is not None
+            assert assignment.runner_id == owners[run.job_ids["build"]]
 
 
 def test_construction_failure_rolls_back_claim_and_poll(store, monkeypatch):
@@ -208,12 +218,16 @@ def test_construction_failure_rolls_back_claim_and_poll(store, monkeypatch):
         assert stored.execution.jobs[name].status is JobStatus.RUNNING
         raise RuntimeError("construction failed")
 
-    monkeypatch.setattr(dispatch, "build_specification", fail)
-    with pytest.raises(RuntimeError, match="construction failed"):
-        at(store, 101).claim_next(RUNNER)
+    with monkeypatch.context() as patch:
+        patch.setattr(dispatch, "build_specification", fail)
+        with pytest.raises(RuntimeError, match="construction failed"):
+            at(store, 101).claim_next(RUNNER)
+    reopened = ExecutionStore.open(store.path, lambda: 102)
     with read_transaction(store.path) as connection:
         assert repository.load(connection, run.pipeline_id) == run
-    assert store.get_runner(RUNNER).last_seen_at == 100
+    assert reopened.get_runner(RUNNER).last_seen_at == 100
+    spec = reopened.claim_next(RUNNER)
+    assert spec is not None and spec.job_id == run.job_ids["build"]
 
 
 def test_write_failure_rolls_back_expiry(store):
