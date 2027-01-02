@@ -409,7 +409,7 @@ sequenceDiagram
 
     R->>O: POST /runners/register with runner ID, name and tags
     O-->>R: Runner status
-    R->>O: POST /jobs/claim with runner ID and tags
+    R->>O: POST /jobs/claim with runner ID
     alt Assignment committed but response lost
         O--xR: Job specification lost
         R->>R: Wait for next independent poll
