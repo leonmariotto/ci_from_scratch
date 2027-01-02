@@ -196,6 +196,7 @@ Get runner information
 | Status | Description | Response body |
 | --- | --- | --- |
 | 200 | Current runner status | `application/json` · [RunnerStatus](#runnerstatus) |
+| 404 | Runner not found | — |
 
 ## Schemas
 

@@ -220,6 +220,7 @@ paths:
       summary: Get runner information
       responses:
         '200': { $ref: '#/components/responses/Runner' }
+        '404': { description: Runner not found }
 
 components:
   parameters:
