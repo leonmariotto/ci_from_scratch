@@ -8,6 +8,15 @@ from .repository import (
     PipelineNotFoundError,
     StoredExecution,
 )
+from .runners import (
+    ActiveJob,
+    RegistrationDecision,
+    RegistrationResult,
+    RunnerNameConflictError,
+    RunnerNotFoundError,
+    RunnerRegistration,
+    RunnerStatus,
+)
 from .snapshots import (
     JobSnapshot,
     PipelineSnapshot,
@@ -17,6 +26,13 @@ from .snapshots import (
 from .store import ExecutionStore, StoredCommandResult
 
 __all__ = [
+    "ActiveJob",
+    "RegistrationDecision",
+    "RegistrationResult",
+    "RunnerNameConflictError",
+    "RunnerNotFoundError",
+    "RunnerRegistration",
+    "RunnerStatus",
     "ExecutionStore",
     "JobId",
     "JobNotFoundError",

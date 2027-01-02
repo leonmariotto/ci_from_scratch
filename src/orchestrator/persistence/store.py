@@ -21,7 +21,7 @@ from orchestrator.pipeline import (
     start_execution,
 )
 
-from . import repository
+from . import repository, runners
 from .database import initialize_database, read_transaction, write_transaction
 from .repository import JobId, PipelineId, StoredExecution
 from .snapshots import JobSnapshot, PipelineSnapshot, build_snapshot
@@ -115,6 +115,40 @@ class ExecutionStore:
             stored = repository.insert(connection, initial)
             result = _advance(connection, stored, self.clock())
         return result
+
+    def _runner_statuses(
+        self,
+        connection: sqlite3.Connection,
+        runner_id: RunnerId | None,
+        now: int,
+    ) -> tuple[runners.RunnerStatus, ...]:
+        for pipeline_id in runners.assigned_pipelines(connection, runner_id):
+            _advance(connection, repository.load(connection, pipeline_id), now)
+        return runners.statuses(connection, runner_id)
+
+    def register_runner(
+        self, registration: runners.RunnerRegistration
+    ) -> runners.RegistrationResult:
+        """Refresh capabilities without changing assignment ownership."""
+        with write_transaction(self.path) as connection:
+            now = self.clock()
+            decision = runners.register(connection, registration, now)
+            (status,) = self._runner_statuses(
+                connection, registration.runner_id, now
+            )
+        return runners.RegistrationResult(decision, status)
+
+    def get_runner(self, runner_id: RunnerId) -> runners.RunnerStatus:
+        with write_transaction(self.path) as connection:
+            (status,) = self._runner_statuses(
+                connection, runner_id, self.clock()
+            )
+        return status
+
+    def list_runners(self) -> tuple[runners.RunnerStatus, ...]:
+        with write_transaction(self.path) as connection:
+            statuses = self._runner_statuses(connection, None, self.clock())
+        return statuses
 
     def claim_job(
         self, job_id: JobId, runner_id: RunnerId
